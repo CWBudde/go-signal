@@ -1,7 +1,7 @@
 # Primary device registration
 
 The user approved this design direction on 2026-12-12 for [Phase 17](../../../PLAN.md#phase-17--primary-registration-on-demand).
-This written specification is ready for review. The baseline is `0bcbe3d`.
+The user approved this written specification on 2026-12-12. The baseline is `0bcbe3d`.
 The feature is complete when a fresh dedicated number registers as a primary device
 and sends a message from the resulting account. Offline checks alone cannot close Phase 17.
 

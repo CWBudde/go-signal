@@ -568,10 +568,12 @@ appears on the phone.
 
 Primary registration was requested on 2026-12-12. The
 [written design](docs/superpowers/specs/2026-12-12-primary-registration-design.md)
-is awaiting review. It covers Linux, both backends and existing registration locks.
+was approved on 2026-12-12 for Linux, both backends and existing registration locks.
+The [implementation plan](docs/superpowers/plans/2026-12-12-primary-registration.md)
+is ready for review.
 Linked-device operation remains the only shipped mode.
 
-- [ ] Design the registration flow, persistent state and required server operations.
+- [x] Design the registration flow, persistent state and required server operations.
 - [ ] Implement `register` / `verify`.
 - [ ] Implement PIN / registration-lock handling.
 - [ ] Test interrupted/failed registration, document setup, verify with a dedicated number.
