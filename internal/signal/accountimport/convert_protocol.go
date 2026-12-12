@@ -192,6 +192,13 @@ func currentKeyMatches(rec *store.IdentityRecord, key []byte) bool {
 
 func boundSession(record libsignalgo.SessionRecordInspection, public []byte, reg int) bool {
 	matches := func(state libsignalgo.SessionStateInspection) bool {
+		// Pending creation uses Unix seconds. Reject values beyond year 9999
+		// (including contemporary millisecond timestamps), without an age check.
+		const maxUnixSeconds = 253402300799
+		if state.PendingPreKey != nil && state.PendingPreKey.TimestampSeconds > maxUnixSeconds {
+			return false
+		}
+
 		return int(state.LocalRegistrationID) == reg && bytes.Equal(state.LocalIdentityPublic, public)
 	}
 	if record.Current != nil && !matches(*record.Current) {

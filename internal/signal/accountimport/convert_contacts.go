@@ -116,6 +116,9 @@ func sourceContact(row sourceRow) *types.Recipient {
 
 func (c *conversion) recipient(ctx context.Context, row sourceRow, contacts *contactImport) error {
 	rec := sourceContact(row)
+	if !row.null("profile_key") && rec.Profile.Key.IsEmpty() {
+		return signal.ErrInvalidAccountImport
+	}
 
 	err := c.bindRecipient(row, contacts, rec)
 	if err != nil {

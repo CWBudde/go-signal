@@ -191,7 +191,8 @@ func TestAccountImportRefuseContactData(t *testing.T) {
 	t.Parallel()
 
 	for name, query := range map[string]string{
-		"self": "INSERT INTO recipient(aci,profile_key) VALUES('" + snapshotACI + "',randomblob(32))",
+		"empty-profile": "INSERT INTO recipient(aci,profile_key) VALUES('" + snapshotOtherACI + "',zeroblob(32))",
+		"self":          "INSERT INTO recipient(aci,profile_key) VALUES('" + snapshotACI + "',randomblob(32))",
 		"group": "INSERT INTO group_v2(group_id,master_key,distribution_id,profile_sharing) " +
 			"VALUES(randomblob(32),randomblob(32),randomblob(16),1)",
 		"record": "INSERT INTO recipient(aci,storage_id,storage_record) VALUES('" + snapshotOtherACI +
@@ -216,5 +217,23 @@ func TestAccountImportRefuseContactData(t *testing.T) {
 			editSnapshotJSON(t, tree.account, func(v map[string]any) { v["storageKey"] = vector.StorageKey; v[name] = value })
 			convertedStore(t, tree, false)
 		})
+	}
+}
+
+func TestAccountImportContactsGroupsPNIOnly(t *testing.T) {
+	t.Parallel()
+	tree := conversionTree(t)
+	editSQLFixture(t, tree, `INSERT INTO recipient(pni,number,given_name,profile_given_name,profile_key,
+ needs_pni_signature,profile_sharing,nick_name) VALUES('PNI:`+snapshotOtherACI+`','`+peerNumber+`','Contact',
+ 'Profile',randomblob(32),1,1,'Nickname')`)
+	data, _ := convertedStore(t, tree, true)
+	ctx := t.Context()
+	device := must(data.Devices.DeviceByACI(ctx, uuid.MustParse(snapshotACI)))(t)
+
+	rec := must(device.RecipientStore.LoadRecipientByE164(ctx, peerNumber))(t)
+	if rec == nil || rec.ACI != uuid.Nil || rec.PNI.String() != snapshotOtherACI || !rec.NeedsPNISignature ||
+		rec.Profile.Key.IsEmpty() || rec.Profile.Name != "Profile" || rec.Nickname != "Nickname" ||
+		rec.Whitelisted == nil || !*rec.Whitelisted {
+		t.Fatal("lost PNI-only fields")
 	}
 }

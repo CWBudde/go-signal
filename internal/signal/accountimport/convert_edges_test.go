@@ -19,7 +19,12 @@ func TestAccountImportProtocolArchive(t *testing.T) {
 
 	account := loadJavaCorpus(t).account(t, "aci-archived-current-source")
 	for name, edit := range map[string]func(*libpb.SessionStructure){
-		"historical":         func(s *libpb.SessionStructure) { s.RemoteIdentityPublic = s.GetLocalIdentityPublic() },
+		"historical": func(s *libpb.SessionStructure) { s.RemoteIdentityPublic = s.GetLocalIdentityPublic() },
+		"milliseconds": func(s *libpb.SessionStructure) {
+			s.PendingPreKey = &libpb.SessionStructure_PendingPreKey{
+				BaseKey: s.GetLocalIdentityPublic(), Timestamp: 1700000000000,
+			}
+		},
 		"local-key":          func(s *libpb.SessionStructure) { s.LocalIdentityPublic = s.GetRemoteIdentityPublic() },
 		"local-registration": func(s *libpb.SessionStructure) { s.LocalRegistrationId++ },
 	} {
