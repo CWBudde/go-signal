@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cwbudde/go-signal/internal/signal"
+	"github.com/cwbudde/go-signal/internal/store"
 )
 
 // SnapshotTestOptions lowers bounds and installs per-instance deterministic barriers.
@@ -197,4 +198,20 @@ func (snap *SnapshotForTest) SourceConnectionForTest(ctx context.Context,
 	_, writeErr = source.db.ExecContext(ctx, "DELETE FROM key_value")
 
 	return trusted, queryOnly, sourceSQLError(ctx, "test write", writeErr), nil
+}
+
+func (snap *SnapshotForTest) ConvertForTest(ctx context.Context, target *store.Store,
+) (_ signal.AccountImportCounts, err error) {
+	source, err := snap.openSource(ctx)
+	if err != nil {
+		return signal.AccountImportCounts{}, err
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
+
+	err = source.validate(ctx, snap.snapshot)
+	if err != nil {
+		return signal.AccountImportCounts{}, err
+	}
+
+	return convert(ctx, target, source, snap.snapshot)
 }
