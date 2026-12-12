@@ -1,3 +1,5 @@
+//go:build !linux || (!cgo && !libsignal_go)
+
 package accountimport_test
 
 import (
@@ -14,7 +16,7 @@ import (
 
 var _ app.AccountImporter = accountimport.Importer{}
 
-// A missing backend/platform (or unfinished implementation) must refuse before
+// A missing backend/platform must refuse before
 // opening paths: even paths beneath a regular file must return the boundary error.
 func assertAccountImportRefusal(t *testing.T, wantErr error) {
 	t.Helper()

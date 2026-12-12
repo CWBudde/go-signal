@@ -218,6 +218,12 @@ func syncStaged(dir, stage string) error {
 // failure is ErrRecoveryRequired: the next registry operation finishes the publication or
 // reports what disagrees.
 func (im *Import) Publish(entry AccountEntry) error {
+	return im.PublishChecked(entry, nil)
+}
+
+// PublishChecked runs validate under the registry lock after recovery and
+// collision checks. A failed validation leaves an uncommitted attempt.
+func (im *Import) PublishChecked(entry AccountEntry, validate func() error) error {
 	if im.aci == "" || entry.ACI != im.aci || im.committed {
 		return fmt.Errorf("%w: publish %q, built %q, committed %t", errImportState, entry.ACI, im.aci, im.committed)
 	}
@@ -226,6 +232,13 @@ func (im *Import) Publish(entry AccountEntry) error {
 		err := reg.checkFree(entry)
 		if err != nil {
 			return err
+		}
+
+		if validate != nil {
+			err = validate()
+			if err != nil {
+				return fmt.Errorf("validate import: %w", err)
+			}
 		}
 
 		err = writeDurable(filepath.Join(im.stage, entry.ACI, ownerMarker), []byte(im.token))

@@ -215,3 +215,5 @@ func (snap *SnapshotForTest) ConvertForTest(ctx context.Context, target *store.S
 
 	return convert(ctx, target, source, snap.snapshot)
 }
+
+func ImporterForTest(step func(string)) Importer { return Importer{step: step} }
