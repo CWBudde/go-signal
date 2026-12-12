@@ -197,7 +197,7 @@ The generator refuses an existing output path. Review regenerated invariants, so
 SQL integrity and provenance before promoting the complete directory; random keys and
 pending creation seconds change. Generated fixtures are excluded from treefmt because
 their emitted-file hashes are part of provenance. No database, JDK, JAR or Maven cache
-is committed. Java and Maven are unnecessary for builds and the eventual import command.
+is committed. Java and Maven are unnecessary for builds and the import command.
 
 The harness pins the exact Signal artifact, compiler/dependency plugins and Jackson.
 It checks the complete JAR, all embedded JNI resources, the UUID codec dependency and
@@ -209,6 +209,44 @@ fail acceptance. The runner records every scenario, namespace, starting backend 
 Java leg in its TSV ledger, using separate stores for Go-cloned and retained Java peers.
 
 See [the compatibility boundary](account-import.md) for tested states and remaining stages.
+
+### Offline converter acceptance
+
+The [operator guide](account-import-guide.md) covers the supported Linux subset.
+Use the pinned native archive and a Linux host with `strace` and procfs. The converter
+runner builds both binaries before tracing. It materializes private SQLite snapshots
+from the committed Java corpus, sets the retry flag explicitly false and uses the
+existing Java overlay vector for the own profile key. The corpus placeholder is all
+zeroes, which the recipient store treats as missing. No fixture is rewritten.
+
+| Stage 5 criterion             | Evidence                                                                                                                                                                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reopen and continue           | `TestAccountImportConverterBackendStep` imports 12 scenarios with native then verifies with pure Go, and repeats in reverse. Each exchange continues across two more backend switches.                                                                  |
+| Source integrity              | `TestAccountImportWAL` and `TestAccountImportPublication` check committed WAL data, source bytes, listings and modes on success, refusal, cancellation and process exit.                                                                                |
+| Refusal before publication    | Snapshot, path, schema, pending-work and protocol tests cover aliases, limits, corrupt records, mixed key pairs and archived local bindings. Publication tests cover redirected destination parents and recovery symlinks.                              |
+| Trust, privacy and allocation | Store seed and rollback tests plus `TestAccountImportFirstStorageFetch` and its facade test cover typed trust, absent, conflicting and matching snapshots, later changes, rollback, caches and restart. Allocator tests include ID zero and exhaustion. |
+| Interruption and retries      | `TestPublishChecked`, publication lock contention, crash and collision tests, the cross-backend publication runner and `TestAccountImportOutputFailure` cover both sides of durable intent.                                                             |
+| Offline boundary              | `TestAccountImportOfflineProcess` requires observable success and refusal traces with no IPv4 or IPv6 sockets or connections. Command tests fail if the live client factory runs.                                                                       |
+| Public output                 | `TestAccountImportCommand`, JSON and plain goldens and `TestAccountImportDiagnostics` check the result, fixed exclusions and secret suppression.                                                                                                        |
+
+The converter runner also copies the pinned fork into temporary storage to access
+its test entry point for production sender-key selection. `TestImportOutbound`
+opens a converted account with the other backend, checks that the old local chain
+and sharing metadata are absent and interrupts the send after storing a new chain
+under a fresh distribution ID. The peer and endorsement are synthetic.
+
+On 2026-12-12, `just fmt`, `just check`, `just check-purego`, `just test-fork`,
+`just test-diff` and `CGO_ENABLED=0 go test -count=1 ./...` passed on Linux.
+Both lint runs reported zero issues with golangci-lint 2.15.0. After review,
+the native, pure-Go and untagged suites passed again. The two affected differential
+runners passed separately with the final fixes. `scripts/test-account-import-converter.sh`
+passed 12 scenarios per starting backend, both first-send checks and all four traces.
+`scripts/test-account-publication.sh` passed eight crash points in each direction.
+
+The Stage 1 direct-restoration run is separate. Its historical [Java exchange
+ledger](account-import-compatibility.md) records 264 actions and 48 Java legs.
+Stage 5 uses the immutable records and Go peers. No new Java continuation or live
+Signal session is implied.
 
 ### Prekey allocators and downgrades
 
