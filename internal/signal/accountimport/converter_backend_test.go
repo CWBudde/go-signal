@@ -4,6 +4,7 @@ package accountimport_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/cwbudde/go-signal/internal/signal"
 	"github.com/cwbudde/go-signal/internal/signal/accountimport"
+	"github.com/cwbudde/mautrix-signal/pkg/libsignalgo"
 	"github.com/google/uuid"
 )
 
@@ -224,5 +226,32 @@ func verifyConverted(t *testing.T, dir string, account javaAccount, corpus javaC
 				uuid.MustParse(parts[2])))(t)
 			equal(t, must(record.Serialize())(t), raw)
 		}
+	}
+}
+
+// Build a stopped source with a local chain and prior sharing authorization.
+// The other backend runs the fork's first-send path on the published database.
+func TestAccountImportOutboundFixture(t *testing.T) {
+	t.Parallel()
+
+	dir := os.Getenv("GOSIGNAL_CONVERTER_DIR")
+	if dir == "" {
+		t.Skip("run scripts/test-account-import-converter.sh")
+	}
+
+	tree := conversionTree(t)
+	tree.destination = filepath.Join(dir, "outbound")
+	master := libsignalgo.GroupMasterKey{1}
+	group := must(master.GroupIdentifier())(t)
+	editSQLFixture(t, tree, fmt.Sprintf(`
+ INSERT INTO group_v2(group_id,master_key,distribution_id,profile_sharing)
+ SELECT X'%x',X'%x',distribution_id,1 FROM sender_key;
+ INSERT INTO sender_key_shared(address,device_id,distribution_id,timestamp)
+ SELECT address,device_id,distribution_id,0 FROM sender_key;
+ UPDATE sender_key SET address='%s',device_id=2;`, group[:], master[:], snapshotACI))
+
+	result := must((accountimport.Importer{}).Import(t.Context(), tree.options()))(t)
+	if result.Counts.Groups != 1 || result.Counts.SenderKeys != 0 {
+		t.Fatal("outbound state")
 	}
 }
