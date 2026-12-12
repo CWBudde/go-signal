@@ -29,6 +29,7 @@ type sessionPeer struct {
 	want      []reg.Operation
 	failure   error
 	retry     *int
+	recovered *reg.Session
 	breakSave bool
 	reads     []signal.SecretKind
 }
@@ -84,7 +85,7 @@ func (peer *sessionPeer) Do(_ context.Context, req reg.Request) (reg.Response, e
 	}
 
 	if len(peer.want) == 0 && peer.failure != nil {
-		return reg.Response{RetryAfter: peer.retry}, peer.failure
+		return reg.Response{RetryAfter: peer.retry, Session: peer.recovered}, peer.failure
 	}
 
 	return reg.Response{Session: &peer.state}, nil
@@ -130,7 +131,9 @@ func (peer *sessionPeer) delivery(req reg.Request, p *store.Pending) {
 		t.Fatal("sms intent")
 	}
 
-	peer.state.NextVerificationAttempt = new(0)
+	if peer.failure == nil {
+		peer.state.NextVerificationAttempt = new(0)
+	}
 }
 
 func (peer *sessionPeer) read(_ context.Context, kind signal.SecretKind) ([]byte, error) {
@@ -335,9 +338,13 @@ func TestRegistrationSessionDeliveryRetry(t *testing.T) {
 	peer := newSessionPeer(t)
 	peer.failure = reg.ErrRateLimited
 	peer.retry = new(6)
-	peer.run(false, "retry_later", reg.Start, reg.Deliver)
+
+	first := peer.run(false, "retry_later", reg.Start, reg.Deliver)
+	if first.Next != "register "+peer.req.Number {
+		t.Fatal("wrong first delivery guidance")
+	}
+
 	peer.failure = nil
-	peer.req.Resend = true
 
 	result := peer.run(false, "retry_later", reg.Resume)
 	if result.RetryAfter == nil || *result.RetryAfter != 6 {
@@ -379,4 +386,70 @@ func TestRegistrationSessionVerifyRetry(t *testing.T) {
 	if result.Next != "verify "+peer.req.Number {
 		t.Fatal("failed refresh must resume verify")
 	}
+}
+
+func TestRegistrationSessionRecoveredVerification(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name   string
+		delay  int
+		header *int
+		want   int
+	}{
+		{"no header", 30, nil, 30},
+		{"zero", 0, nil, 0},
+		{"shorter header", 30, new(6), 30},
+		{"later header", 4, new(10), 10},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			peer := newSessionPeer(t)
+			peer.run(false, "code_requested", reg.Start, reg.Deliver)
+			peer.req.Read = peer.read
+			peer.failure = reg.ErrRateLimited
+			peer.retry = test.header
+			peer.recovered = &reg.Session{ID: testSessionID, NextVerificationAttempt: new(test.delay), NextSMS: new(90)}
+
+			result := peer.run(true, "retry_later", reg.Resume, reg.Verify)
+			if result.RetryAfter == nil || *result.RetryAfter != test.want {
+				t.Fatalf("expected %d seconds", test.want)
+			}
+		})
+	}
+}
+
+func TestRegistrationSessionRejectedVoice(t *testing.T) {
+	t.Parallel()
+	peer := newSessionPeer(t)
+	peer.req.Voice = true
+	peer.state.NextCall = new(0)
+	peer.failure = reg.ErrRateLimited
+	peer.recovered = &reg.Session{ID: testSessionID, AllowedToRequestCode: true, NextCall: new(15), NextSMS: new(80)}
+
+	result := peer.run(false, "retry_later", reg.Start, reg.Deliver)
+	if result.Next != "register "+peer.req.Number+" --voice" || result.RetryAfter == nil || *result.RetryAfter != 15 {
+		t.Fatal("wrong voice guidance")
+	}
+
+	peer.failure = nil
+	peer.run(false, "code_requested", reg.Resume, reg.Deliver)
+}
+
+func TestRegistrationSessionRejectedResend(t *testing.T) {
+	t.Parallel()
+	peer := newSessionPeer(t)
+	peer.run(false, "code_requested", reg.Start, reg.Deliver)
+	peer.req.Resend = true
+	peer.failure = reg.ErrRateLimited
+	peer.recovered = &reg.Session{ID: testSessionID, NextSMS: new(5), NextVerificationAttempt: new(0)}
+
+	result := peer.run(false, "retry_later", reg.Resume, reg.Deliver)
+	if result.Next != "register "+peer.req.Number+" --resend" || result.RetryAfter == nil || *result.RetryAfter != 5 {
+		t.Fatal("wrong resend guidance")
+	}
+
+	peer.req.Resend = false
+	peer.failure = nil
+	peer.run(false, "code_required", reg.Resume)
 }

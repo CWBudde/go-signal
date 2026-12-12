@@ -324,32 +324,74 @@ func (run *sessionRun) exchange(ctx context.Context, req Request, op store.Regis
 		return run.stop(signal.ActionRegistrationRequired, run.registerCmd(false), errors.Join(err, run.journal.Retire()))
 	}
 
-	if response.Session != nil || err == nil || (response.RetryAfter != nil && req.Operation != Resume) {
-		saveErr := run.checkpoint(req, response)
-		if saveErr != nil {
-			return run.failure(req.Operation, errors.Join(ErrUncertain, saveErr))
-		}
+	saveErr := run.checkpoint(req, response, err)
+	if saveErr != nil {
+		return run.failure(req.Operation, errors.Join(ErrUncertain, saveErr))
 	}
 
 	if err != nil {
-		run.result.RetryAfter = response.RetryAfter
+		run.result.RetryAfter = retryDelay(req, response)
+
 		return run.failure(req.Operation, err)
 	}
 
 	return nil
 }
 
-func (run *sessionRun) checkpoint(req Request, response Response) error {
+// A recovered session and Retry-After constrain the same attempted operation.
+func retryDelay(req Request, response Response) *int {
+	state := response.Session
+	if state == nil {
+		return response.RetryAfter
+	}
+
+	var delay *int
+
+	switch {
+	case req.Operation == Verify:
+		delay = state.NextVerificationAttempt
+	case req.Operation == Deliver && req.Delivery == smsDelivery:
+		delay = state.NextSMS
+	case req.Operation == Deliver:
+		delay = state.NextCall
+	}
+
+	if delay != nil && (response.RetryAfter == nil || *delay > *response.RetryAfter) {
+		return delay
+	}
+
+	return response.RetryAfter
+}
+
+func (run *sessionRun) checkpoint(req Request, response Response, failure error) error {
+	// A definite rejection resolves this delivery intent. Preserve earlier
+	// deliveries and active codes, but do not infer a delivery from this attempt.
+	rejected := req.Operation == Deliver && failure != nil && !errors.Is(failure, ErrUncertain)
+	if !rejected && !needsCheckpoint(req, response, failure) {
+		return nil
+	}
+
+	if rejected {
+		run.pending.Operation = store.OpNone
+	}
+
+	return run.saveResponse(req, response, failure == nil)
+}
+
+func needsCheckpoint(req Request, response Response, failure error) bool {
+	return response.Session != nil || failure == nil || (response.RetryAfter != nil && req.Operation != Resume)
+}
+
+func (run *sessionRun) saveResponse(req Request, response Response, success bool) error {
 	p := run.pending
 	run.retry(req, response)
 
-	if response.Session != nil || response.RetryAfter == nil {
+	if success || response.Session != nil {
 		err := run.refresh(response.Session)
 		if err != nil {
 			return err
 		}
 	} else if p.Phase != store.PhaseStarting && req.Operation != Resume {
-		p.CodeRequested = p.CodeRequested || req.Operation == Deliver
 		p.Operation = store.OpNone
 	}
 
@@ -412,11 +454,16 @@ func deliveryPending(p *store.Pending) bool {
 	return p.Operation == store.OpSMS || p.Operation == store.OpVoice
 }
 
-func (run *sessionRun) failure(operation Operation, err error) error {
-	next := run.registerCmd(run.req.Resend)
+func (run *sessionRun) retryCommand(operation Operation) string {
 	if run.verify {
-		next = run.verifyCmd()
+		return run.verifyCmd()
 	}
+
+	return run.registerCmd(run.req.Resend || operation == Deliver && run.pending.CodeRequested)
+}
+
+func (run *sessionRun) failure(operation Operation, err error) error {
+	next := run.retryCommand(operation)
 
 	switch {
 	case operation == Start && errors.Is(err, ErrMalformed):
