@@ -471,7 +471,7 @@ func (snap *snapshot) checkDestination(ctx context.Context) error {
 
 		remaining := snap.options.limits.pathEntries
 
-		return snap.scanDestination(ctx, &tree, parent, &remaining, 0)
+		return snap.scanDestination(ctx, &tree, parent, &remaining, 0, false)
 	}
 
 	return nil
@@ -493,7 +493,7 @@ func (snap *snapshot) checkAncestorAliases(tree *sourceTree) error {
 }
 
 func (snap *snapshot) scanDestination(ctx context.Context, tree *sourceTree, directory *os.File,
-	remaining *int, depth int,
+	remaining *int, depth int, control bool,
 ) error {
 	if depth > snapshotDirectoryDepth {
 		return importError("destination depth", signal.ErrInvalidAccountImport)
@@ -515,6 +515,11 @@ func (snap *snapshot) scanDestination(ctx context.Context, tree *sourceTree, dir
 			return err
 		}
 
+		protected := control || registryPath(depth, entry.Name())
+		if protected && stat.Mode&unix.S_IFMT == unix.S_IFLNK {
+			return importError("destination symlink", signal.ErrInvalidAccountImport)
+		}
+
 		if stat.Mode&unix.S_IFMT != unix.S_IFDIR {
 			return nil
 		}
@@ -524,7 +529,7 @@ func (snap *snapshot) scanDestination(ctx context.Context, tree *sourceTree, dir
 			return err
 		}
 
-		return snap.scanDestination(ctx, tree, child, remaining, depth+1)
+		return snap.scanDestination(ctx, tree, child, remaining, depth+1, protected)
 	})
 }
 
@@ -542,4 +547,17 @@ func (snap *snapshot) checkEntryAliases(stat unix.Stat_t) error {
 	}
 
 	return nil
+}
+
+func registryPath(depth int, name string) bool {
+	if depth != 0 {
+		return false
+	}
+
+	switch name {
+	case ".imports", ".removed", "accounts.json", "accounts.lock":
+		return true
+	default:
+		return false
+	}
 }

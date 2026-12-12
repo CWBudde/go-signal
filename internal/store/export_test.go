@@ -86,3 +86,21 @@ func PublishSteps() []string {
 		stepAllocated, stepBuilt, stepMarked, stepIntent, stepRenamed, stepSynced, stepRegistered, stepRetiring,
 	}
 }
+
+func (s *Store) ProtocolTrustForTest(ctx context.Context, account string, rec IdentityRecord) (string, error) {
+	var trust string
+
+	err := s.db.QueryRow(ctx, `SELECT trust_level FROM signalmeow_identity_keys
+ WHERE account_id=$1 AND their_service_id=$2 AND key=$3`, account, rec.ServiceID, rec.Key).Scan(&trust)
+	if err != nil {
+		return "", fmt.Errorf("read protocol trust: %w", err)
+	}
+
+	return trust, nil
+}
+
+// WithReusedFiles simulates the filesystem recycling both inode numbers.
+func (g Generation) WithReusedFiles(current Generation) Generation {
+	g.dir, g.db = current.dir, current.db
+	return g
+}

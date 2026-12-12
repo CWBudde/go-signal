@@ -108,5 +108,8 @@ jobs:
           key: libsignal-ffi-${{ runner.os }}-${{ runner.arch }}-${{ steps.libsignal.outputs.sha }}
           fail-on-cache-miss: true
 
+      - name: Install strace for the offline account converter
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends strace
+
       - name: Differential tests
         run: just test-diff

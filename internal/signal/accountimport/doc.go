@@ -1,5 +1,3 @@
-// Package accountimport defines the offline account-import boundary. Its compatibility
-// fixtures exercise protocol restoration; AccountOverlay and AccountGuards build an imported
-// account's effective AccountRecord and its privacy guards. Import currently refuses
-// without I/O until snapshot conversion and publication are implemented.
+// Package accountimport validates and converts stopped signal-cli snapshots
+// into new local accounts without opening a network client.
 package accountimport

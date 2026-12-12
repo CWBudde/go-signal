@@ -79,6 +79,7 @@ go-signal profile show | update
 go-signal devices list
 go-signal identities list [<r>] | show <r> | trust <r> [--safety-number <n>]
 go-signal account show | sync [--timeout 60s] | unlink [--local-only]
+go-signal --data-dir <destination> account import --source-dir <stopped-snapshot> [--source-account <E.164-or-ACI>]
 go-signal mcp serve [--read-only] [--allow-recipient <r>]... [--listen <addr>] [--on-message <prog>]
 go-signal mcp doctor [<mcp serve flags>] [--offline]
 go-signal daemon serve                         # loopback HTTP JSON + SSE API (docs/daemon.md)
@@ -490,14 +491,14 @@ appears on the phone.
 - [x] Map the signal-cli account format and session state to our store; identify supported source
       versions and incompatible data.
       [Source-backed mapping](docs/account-import.md), 2026-10-10: initial target is v0.14.9
-      (registry 2, JSON 11, SQLite 31), registered LIVE linked devices only. The read-only
+      (registry 2, JSON 11, SQLite 31), registered LIVE linked devices only. The pinned read-only
       reference library matches that release; all seven protocol schemas and target tables
       were inspected and checked. The map covers ACI/PNI keys, credentials, sessions, prekeys,
       trust, sender keys, contacts, groups and privacy settings. It identifies allocator
       watermarks, derived storage-key handling, libsignal 0.103.0-to-0.102.2 compatibility
       and crash-safe publication as implementation gates. Stage 1 synthetic protocol
-      compatibility is verified below; no importer or live send/receive support is claimed.
-- [ ] Implement the import without modifying the source or overwriting an existing account.
+      compatibility and offline conversion are verified below. Live acceptance remains open.
+- [x] Implement the import without modifying the source or overwriting an existing account.
       [Approved importer design](docs/superpowers/specs/2026-10-10-account-import-design.md),
       approved 2026-10-10. It separates Java compatibility
       fixtures, durable allocators, storage-key lifecycle, privacy/typed blocking, shared
@@ -551,18 +552,14 @@ appears on the phone.
         including the unchanged 264-action/48-Java-leg ledger.
         [Verification](docs/account-import-publication.md);
         [completed implementation plan](docs/superpowers/plans/2026-10-25-account-import-publication.md).
-  - [ ] Stage 5: offline converter, app/CLI/output and user guide; next prerequisite.
-        [Reviewed implementation plan](docs/superpowers/plans/2026-10-30-account-import-converter.md),
-        decisions and Task 1 execution approved 2026-10-30; Task 2 approved 2026-11-07;
-        Task 3 approved 2026-11-10 and completed 2026-11-12.
-        Tasks 1–3 are complete: offline app/backend boundaries, bounded nonmutating snapshots
-        and private-copy SQLite schema/type/integrity, configuration and supported-state validation.
-        Strict JSON/selection, source/alias revalidation, bounded typed SQL rows, pending-work
-        refusal and WAL-only reads pass native race and pure-Go tests; full checks pass with
-        CI golangci-lint 2.15.0 (0 issues). Both source send-log tables must be empty;
-        outbound-sharing history remains excluded. Fresh Task 3 review found no issues.
-        Conversion, checked publication, command/output and guide remain open;
-        no usable importer or live acceptance is claimed. Task 4 is next, pending batch approval.
+  - [x] Stage 5. Linux offline converter, app, CLI, versioned output and
+        [operator guide](docs/account-import-guide.md) completed 2026-12-12.
+        The [implementation plan](docs/superpowers/plans/2026-10-30-account-import-converter.md)
+        and [verification record](docs/dev.md#offline-converter-acceptance) cover
+        private snapshot validation, atomic protocol and privacy conversion, source
+        revalidation under the registry lock and recoverable no-overwrite publication.
+        All 12 synthetic scenarios passed in both backend orders. Success and refusal
+        traces showed no network activity. Server credentials and delivery remain unverified.
 - [ ] Test fixtures and failure recovery; document limitations; verify live send/receive.
 
 **Done when:** an imported account sends and receives without re-linking.

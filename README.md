@@ -61,6 +61,11 @@ docker run --rm -v go-signal:/data ghcr.io/cwbudde/go-signal receive
 
 ## Quick start
 
+If you already use a linked signal-cli device on Linux, read the
+[offline import guide](docs/account-import-guide.md) before switching. It explains
+which snapshots qualify, how to keep a single active writer and how to inspect a
+published account after an interruption. Live delivery after import is unverified.
+
 During linking, the QR code refreshes about every 45 seconds until scanned. Scan the newest
 code; press Ctrl-C to cancel. Once scanned, linking finishes and contacts/groups sync.
 

@@ -60,6 +60,14 @@ func (d *Dir) step(name string) error {
 // attempt whose owner is gone. Attempts whose owner lock is held are still running and are left
 // alone. It runs before every registry operation.
 func (reg *registry) recover() error {
+	// Recovery must never follow a redirected cleanup or staging directory.
+	for _, name := range []string{removedDir, importsDir} {
+		_, err := isDir(filepath.Join(reg.d.path, name))
+		if err != nil {
+			return recoveryError(name, err)
+		}
+	}
+
 	reg.cleanRemoved()
 
 	path := filepath.Join(reg.d.path, importsDir)
@@ -151,6 +159,11 @@ var errNothingToRecover = errors.New("nothing to recover")
 // lockOwner takes the owner lock of the attempt stage. An attempt that is still running is
 // errWouldBlock, one that was only an empty directory errNothingToRecover.
 func (reg *registry) lockOwner(stage string) (*os.File, error) {
+	_, err := isDir(stage)
+	if err != nil {
+		return nil, recoveryError(stage, err)
+	}
+
 	owner, err := os.OpenFile(filepath.Join(stage, ownerLockFile), os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		// Allocation stopped before the owner lock existed; only an empty directory is ours.

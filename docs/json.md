@@ -19,6 +19,59 @@ fields they don't know.
 - Accounts and users are identified by their ACI (a UUID); phone numbers are E.164
   (`+4915112345678`).
 
+## `account import`
+
+A successful [offline import](account-import-guide.md) reports local publication.
+The account follows `account show` below. Unknown names and times are omitted.
+All ten counts are present, including zeros. Identities count source rows once
+across both trust stores. Kyber totals include the last-resort subset. Recipients
+include self, and groups count retained master keys. The fixed exclusion list
+describes categories regardless of whether files existed. The three format
+numbers describe the source files. Credentials and delivery remain unverified.
+
+```json
+{
+  "version": 1,
+  "accountImport": {
+    "account": {
+      "number": "+15550100",
+      "aci": "11111111-1111-1111-1111-111111111111",
+      "pni": "22222222-2222-2222-2222-222222222222",
+      "deviceId": 2
+    },
+    "counts": {
+      "chatTimers": 8,
+      "groups": 7,
+      "identities": 1,
+      "kyberPreKeys": 5,
+      "lastResortKyberPreKeys": 1,
+      "preKeys": 3,
+      "recipients": 6,
+      "senderKeys": 0,
+      "sessions": 2,
+      "signedPreKeys": 4
+    },
+    "excluded": [
+      "attachments",
+      "avatars",
+      "cdsi-tokens",
+      "endorsements",
+      "message-history",
+      "outbound-sharing",
+      "source-only-metadata",
+      "stickers",
+      "storage-cache",
+      "unsupported-preferences"
+    ],
+    "sourceFormat": {
+      "accountJSON": 11,
+      "registry": 2,
+      "sqlite": 31
+    }
+  }
+}
+```
+
 ## `account show`
 
 ```json

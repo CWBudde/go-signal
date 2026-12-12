@@ -2,12 +2,13 @@
 
 This is the Phase 16 source and compatibility specification, reviewed on 2026-10-10.
 Stage 1 protocol compatibility was verified on 2026-10-11; see the results below.
-There is no import command yet. No source account has been imported or used on Signal's
-servers; the remaining Phase 16 implementation, fixtures and live acceptance are open.
+Stage 5 completed on 2026-12-12. The [Linux import guide](account-import-guide.md)
+describes the supported subset. [Offline verification](dev.md#offline-converter-acceptance)
+covers synthetic snapshots. No live source account or phone session was used.
 
 ## Source boundary
 
-The first importer should target **signal-cli v0.14.9**, with registry version **2**,
+The importer targets **signal-cli v0.14.9**, with registry version **2**,
 account JSON version **11** and SQLite `PRAGMA user_version = 31`. These are independent
 format versions, not application version numbers. The files do not prove which application
 release last wrote them, so acceptance must check the actual schema, field types and records
@@ -137,7 +138,7 @@ refuses next IDs at or below retained maxima, active references to missing keys 
 ordinary Kyber key, and positions beyond `0xffffff`. An absent active reference is valid.
 Reject unsupported rollover. Do not add dummy private-key rows or silently reset counters.
 Source counters start at random offsets, so an imported account may sit close to the limit;
-how much headroom to require is a converter decision.
+the converter preserves exhaustion without requiring extra headroom.
 
 Both stores delete used ordinary Kyber keys and retain last-resort keys. The reviewed Java
 `markKyberPreKeyUsed` has a TODO for last-resort signed-prekey/base-key reuse tracking;
@@ -166,7 +167,7 @@ under `config-read-receipts`, `config-unidentified-delivery-indicators`,
 `config-typing-indicators`, `config-link-previews`, `config-phone-number-unlisted` and
 `config-phone-number-sharing-mode`. Values are typed SQL values, not JSON strings. The self-recipient's `storage_record` is
 an encoded AccountRecord, not a StorageRecord wrapper; its compatibility with our protobuf
-must still be checked against Java-produced fixtures.
+is covered by the Java overlay fixtures.
 See [StorageSyncModels.java](../reference/signal-cli/lib/src/main/java/org/asamk/signal/manager/syncStorage/StorageSyncModels.java)
 for local-to-account-record construction. Unsupported privacy states must fail explicitly
 instead of being converted to permissive defaults. Imported local trust decisions also
@@ -211,10 +212,9 @@ durable privacy guards for typed ACI/PNI blocking and profile sharing, the suppo
 settings and our own profile key, applied to every recipient write and released only by a
 strictly newer matching snapshot ([verification](account-import-privacy.md)).
 `accountimport.AccountOverlay` and `AccountGuards` build the effective AccountRecord and its
-guards from the source configuration, checked against Java overlay vectors. The converter
-(Stage 5) still has to compare the source's local values and storage IDs to decide
-freshness, and must refuse blocked number-only contacts and blocked groups, which have no
-guard.
+guards from the source configuration, checked against Java overlay vectors. The converter checks cached record bindings and storage IDs, then protects
+even equal local values. A stopped cache cannot establish remote freshness.
+Blocked contacts without an ACI and blocked groups are refused.
 
 ### Storage-key gap
 
@@ -236,8 +236,7 @@ Never invent a storage key or silently claim contact/group sync is available.
 Since `v0.2609.0-purego.32` the fork stores a derived key separately (`DerivedStorageKey`)
 and resolves every form through `ResolveStorageServiceKey`, refusing invalid or disagreeing
 forms. Java derivation vectors and the key-sync rules are recorded in
-[Stage 2b](account-import-storage-keys.md); the converter (Stage 5) must still refuse a
-source whose forms disagree.
+[Stage 2b](account-import-storage-keys.md). The converter refuses conflicting forms.
 
 ## Stage 1 protocol compatibility corpus
 
@@ -277,26 +276,10 @@ Java-free backend runner, required Java continuation mode and regeneration proce
 
 ## Implementation and acceptance gates
 
-The map and Stage 1 protocol prerequisite are complete; functional importer support
-remains contingent on the remaining Phase 16 PLAN items. The initial supported subset must refuse inputs that hit an unresolved conversion
-above. In particular, allocator persistence, storage-key handling, privacy/account-record
-construction and conflict protection, account-level protocol validation and safe filesystem
-publication must be resolved before an importer can be called supported.
-
-The implementation should validate and convert offline into a private staging directory,
-then publish only after every required record passes. Keep secrets in 0700 directories
-and 0600 files; never print credentials, key bytes, message bodies or raw failing records.
-Bound input sizes and row counts, reject duplicate/inconsistent protocol keys and check
-SQLite integrity. Treat a malformed required record as an account-level failure. A partial
-import must not be selectable, overwrite an existing account or trigger network activity.
-
-Acceptance needs sanitized **synthetic** fixtures from the supported Java schema with
-genuine protocol records, including both ACI/PNI stores, both identity trust copies,
-archived/skipped session keys, signed/ordinary/last-resort Kyber prekeys, depleted next-ID
-counters, sender keys, blocked contacts and local privacy conflicts, explicit false receipt settings and both storage
-key forms. Compare the converted values after reopening the destination on both backends.
-Add unknown-version, malformed-key/record, path/symlink, source-WAL, collisions, concurrent
-registry updates, interrupted-publication and retry tests; verify the source stays byte-identical.
+The Linux converter validates a private copy, writes one staged account transaction
+and checks source stability again under the registry lock before publication.
+The [Stage 5 evidence](dev.md#offline-converter-acceptance) records converted-state,
+network isolation, refusal and crash-recovery checks on both backends.
 
 Finally, use a dedicated stopped signal-cli linked account to confirm credentials, queued
 and new incoming messages, direct/group sends, receipts and backend switching without

@@ -873,3 +873,71 @@ func publish(t *testing.T, dir *store.Dir, entry store.AccountEntry) {
 	stateCheck(t, im.Publish(entry))
 	stateCheck(t, im.Close())
 }
+
+func TestPublishChecked(t *testing.T) {
+	t.Parallel()
+	dir := openDir(t, io.Discard)
+	entry := importedEntry()
+	attempt := stageImport(t, dir, entry)
+	calls := 0
+
+	err := attempt.PublishChecked(entry, func() error {
+		calls++
+
+		release, lockErr := dir.HoldRegistry()
+		if lockErr == nil {
+			release()
+			t.Fatal("unlocked validation")
+		}
+
+		wantMissing(t, filepath.Join(attempt.Stage(), entry.ACI, ".import-owner"))
+
+		return errStop
+	})
+	if !errors.Is(err, errStop) || calls != 1 {
+		t.Fatal("validator failure", err)
+	}
+
+	stateCheck(t, attempt.Close())
+	wantNoAttempts(t, dir)
+	wantMissing(t, dir.AccountDir(entry.ACI))
+
+	if len(stateValue(dir.Accounts())(t)) != 0 {
+		t.Fatal("published invalid attempt")
+	}
+
+	seedRegistered(t, dir, entry)
+	attempt = stageImport(t, dir, entry)
+
+	err = attempt.PublishChecked(entry, func() error { calls++; return nil })
+	if !errors.Is(err, store.ErrImportCollision) || calls != 1 {
+		t.Fatal("validation preceded collision check", err)
+	}
+
+	stateCheck(t, attempt.Close())
+}
+
+func TestReimportReusedInodes(t *testing.T) {
+	t.Parallel()
+	dir := openDir(t, io.Discard)
+	entry := importedEntry()
+	publish(t, dir, entry)
+	first := stateValue(openRegistered(dir, entry.ACI, store.OpenSnapshot, store.Generation{}))(t)
+	closeOpened(t, first)
+	stateCheck(t, dir.RemoveAccount(entry.ACI))
+	publish(t, dir, entry)
+	second := stateValue(openRegistered(dir, entry.ACI, store.OpenSnapshot, store.Generation{}))(t)
+	closeOpened(t, second)
+	stale := first.Generation.WithReusedFiles(second.Generation)
+
+	opened, err := openRegistered(dir, entry.ACI, store.OpenConnected, stale)
+	if opened != nil {
+		closeOpened(t, opened)
+	}
+
+	if !errors.Is(err, store.ErrAccountChanged) {
+		t.Fatalf("reused inode pair accepted stale generation: %v", err)
+	}
+
+	closeOpened(t, stateValue(openRegistered(dir, entry.ACI, store.OpenConnected, second.Generation))(t))
+}

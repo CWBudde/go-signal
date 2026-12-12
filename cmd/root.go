@@ -19,6 +19,7 @@ import (
 	"github.com/cwbudde/go-signal/internal/cpu"
 	"github.com/cwbudde/go-signal/internal/output"
 	"github.com/cwbudde/go-signal/internal/signal"
+	"github.com/cwbudde/go-signal/internal/signal/accountimport"
 	"github.com/cwbudde/go-signal/internal/store"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -123,6 +124,7 @@ func ExitCode(err error) int {
 type Option func(*rootOptions)
 
 type rootOptions struct {
+	importer  app.AccountImporter
 	newClient signal.Factory
 	loc       *time.Location
 	appOpts   []app.Option
@@ -154,7 +156,7 @@ func WithClock(now func() time.Time) Option {
 func NewRootCmd(opts ...Option) *cobra.Command {
 	cfg := viper.New()
 
-	rootOpts := rootOptions{newClient: signal.Open}
+	rootOpts := rootOptions{newClient: signal.Open, importer: accountimport.Importer{}}
 	for _, opt := range opts {
 		opt(&rootOpts)
 	}
@@ -183,7 +185,7 @@ and offer a local HTTP API for scripts and bots.`,
 	addGlobalFlags(root, cfg, &cfgFile)
 
 	root.AddCommand(
-		newAccountCmd(clients, printers),
+		newAccountCmd(clients, printers, rootOpts.importer),
 		newContactsCmd(clients, printers, rootOpts.appOpts),
 		newDaemonCmd(clients, rootOpts.appOpts),
 		newDeleteCmd(clients, printers, rootOpts.appOpts),
