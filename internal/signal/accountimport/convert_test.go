@@ -13,6 +13,11 @@ import (
 	"github.com/rs/zerolog"
 )
 
+const (
+	pniDataField = "pniAccountData"
+	aciDataField = "aciAccountData"
+)
+
 func convertedStore(t *testing.T, tree snapshotTree, wantSuccess bool) (*store.Store, signal.AccountImportCounts) {
 	t.Helper()
 	ctx := t.Context()
@@ -44,7 +49,7 @@ func convertedStore(t *testing.T, tree snapshotTree, wantSuccess bool) (*store.S
 
 func TestAccountImportProtocol(t *testing.T) {
 	t.Parallel()
-	tree := newSQLSnapshotTree(t)
+	tree := conversionTree(t)
 
 	data, c := convertedStore(t, tree, true)
 	if c.Identities != 1 || c.Sessions != 1 || c.SenderKeys != 1 || c.PreKeys != 6 || c.SignedPreKeys != 2 ||
@@ -68,7 +73,7 @@ func TestAccountImportProtocol(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			tree := newSQLSnapshotTree(t)
+			tree := conversionTree(t)
 			editSQLFixture(t, tree, query)
 			convertedStore(t, tree, false)
 		})
@@ -84,19 +89,19 @@ func TestAccountImportAllocatorSeed(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			tree := newSQLSnapshotTree(t)
+			tree := conversionTree(t)
 			editSnapshotJSON(t, tree.account, func(v map[string]any) {
-				identity, _ := v["pniAccountData"].(map[string]any)
+				identity, _ := v[pniDataField].(map[string]any)
 				identity[name] = value
 			})
 			convertedStore(t, tree, false)
 		})
 	}
 
-	tree := newSQLSnapshotTree(t)
+	tree := conversionTree(t)
 	editSQLFixture(t, tree, "DELETE FROM signed_pre_key; DELETE FROM kyber_pre_key; DELETE FROM pre_key")
 	editSnapshotJSON(t, tree.account, func(v map[string]any) {
-		for _, key := range []string{"aciAccountData", "pniAccountData"} {
+		for _, key := range []string{aciDataField, pniDataField} {
 			id, _ := v[key].(map[string]any)
 			id["nextPreKeyId"] = 0xffffff
 			id["activeSignedPreKeyId"] = -1

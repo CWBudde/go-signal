@@ -47,6 +47,11 @@ func convert(ctx context.Context, target *store.Store, source *sourceDB,
 			return conversionError(txn, "device keys", err)
 		}
 
+		err = storageKeys(data, snap.account)
+		if err != nil {
+			return conversionError(txn, "storage keys", err)
+		}
+
 		err = target.Devices.PutDevice(txn, data)
 		if err != nil {
 			return conversionError(txn, "device", err)
@@ -57,7 +62,12 @@ func convert(ctx context.Context, target *store.Store, source *sourceDB,
 			return conversionError(txn, "device read", err)
 		}
 
-		return conv.protocol(txn, snap.account)
+		err = conv.protocol(txn, snap.account)
+		if err != nil {
+			return err
+		}
+
+		return conv.contacts(txn, snap.account)
 	})
 	if err != nil {
 		return signal.AccountImportCounts{}, fmt.Errorf("offline conversion: %w", err)
