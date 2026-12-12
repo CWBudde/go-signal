@@ -42,16 +42,23 @@ func privateOpen(parent int, name string, flags int) (*os.File, error) {
 		return nil, errors.Join(fmt.Errorf("stat registration path: %w", err), file.Close())
 	}
 
-	private := info.Mode == unix.S_IFREG|filePerm && info.Nlink == 1
-	if flags&unix.O_DIRECTORY != 0 {
-		private = info.Mode == unix.S_IFDIR|dirPerm
-	}
-
-	if !private || int(info.Uid) != os.Geteuid() {
+	if !privateRegistrationPath(&info, flags&unix.O_DIRECTORY != 0) {
 		return nil, errors.Join(ErrRegistrationState, file.Close())
 	}
 
 	return file, nil
+}
+
+func privateRegistrationPath(info *unix.Stat_t, directory bool) bool {
+	if int(info.Uid) != os.Geteuid() {
+		return false
+	}
+
+	if directory {
+		return info.Mode == unix.S_IFDIR|dirPerm
+	}
+
+	return info.Mode == unix.S_IFREG|filePerm && info.Nlink == 1
 }
 
 func registrationChild(parent *os.File, name string) (*os.File, error) {

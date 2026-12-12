@@ -289,3 +289,93 @@ func foreignRegistration(t *testing.T, path string) {
 
 	journalOK(t, err)
 }
+
+func TestRegistrationJournalRetirement(t *testing.T) {
+	t.Parallel()
+	dir := openDir(t, io.Discard)
+	journal := lockJournal(t, dir)
+	pending := journalStart()
+	journalOK(t, journal.Save(pending))
+	pending.Phase, pending.Operation, pending.SessionID = store.PhaseVerified, store.OpNone, journalSession
+	journalOK(t, journal.Save(pending))
+	pending.Operation, pending.Material = store.OpCreate, []byte("original")
+	journal = preserveJournal(t, dir, journal, pending)
+	pending.Phase, pending.Operation = store.PhaseAccepted, store.OpNone
+	pending.ACI, pending.PNI, pending.DeviceID = testACI, secondACI, 1
+	journal = preserveJournal(t, dir, journal, pending)
+	pending.PublicationToken = strings.Repeat("a", 32)
+	journal = preserveJournal(t, dir, journal, pending)
+	pending.Phase = store.PhasePublished
+	journal = preserveJournal(t, dir, journal, pending)
+	pending.Operation = store.OpSetup
+	journal = preserveJournal(t, dir, journal, pending)
+	pending.Phase, pending.Operation = store.PhaseReady, store.OpNone
+
+	pending.PublicationToken = strings.Repeat("b", 32)
+	if !errors.Is(journal.Save(pending), store.ErrRegistrationState) {
+		t.Fatal("changed publication generation")
+	}
+
+	pending.PublicationToken = strings.Repeat("a", 32)
+	journalOK(t, journal.Save(pending))
+	journalOK(t, journal.Close())
+	journal = lockJournal(t, dir)
+	journalOK(t, journal.Retire())
+	journalOK(t, journal.Close())
+	loaded, err := lockJournal(t, dir).Load()
+	journalOK(t, err)
+
+	if loaded != nil {
+		t.Fatal("ready checkpoint survived retirement")
+	}
+}
+
+func preserveJournal(t *testing.T, dir *store.Dir, journal *store.Registration,
+	pending *store.Pending,
+) *store.Registration {
+	t.Helper()
+	journalOK(t, journal.Save(pending))
+
+	if !errors.Is(journal.Retire(), store.ErrRegistrationState) {
+		t.Fatalf("retired %s/%s", pending.Phase, pending.Operation)
+	}
+
+	journalOK(t, journal.Close())
+	journal = lockJournal(t, dir)
+	loaded, err := journal.Load()
+	journalOK(t, err)
+
+	if loaded == nil || loaded.Phase != pending.Phase || loaded.Operation != pending.Operation ||
+		loaded.PublicationToken != pending.PublicationToken {
+		t.Fatal("lost pending checkpoint")
+	}
+
+	ready := *pending
+
+	ready.Phase, ready.Operation = store.PhaseReady, store.OpNone
+	if pending.Operation != store.OpSetup && !errors.Is(journal.Save(&ready), store.ErrRegistrationState) {
+		t.Fatal("skipped setup")
+	}
+
+	return journal
+}
+
+func TestRegistrationJournalOwner(t *testing.T) {
+	t.Parallel()
+
+	for _, directory := range []bool{false, true} {
+		info := unix.Stat_t{Uid: uint32(os.Geteuid()), Mode: unix.S_IFREG | 0o600, Nlink: 1}
+		if directory {
+			info.Mode = unix.S_IFDIR | 0o700
+		}
+
+		if !store.PrivateRegistrationPath(&info, directory) {
+			t.Fatal("rejected owner")
+		}
+
+		info.Uid++
+		if store.PrivateRegistrationPath(&info, directory) {
+			t.Fatal("accepted foreign owner")
+		}
+	}
+}

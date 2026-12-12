@@ -31,6 +31,7 @@ const (
 	PhaseRecovered RegistrationPhase = "recovered"
 	PhaseAccepted  RegistrationPhase = "accepted"
 	PhasePublished RegistrationPhase = "published"
+	PhaseReady     RegistrationPhase = "ready"
 
 	OpNone    RegistrationOperation = ""
 	OpStart   RegistrationOperation = "start"
@@ -90,7 +91,7 @@ func (p *Pending) valid(number string) bool {
 }
 
 func (p *Pending) validPublication() bool {
-	if p.Phase != PhaseAccepted && p.Phase != PhasePublished {
+	if p.Phase != PhaseAccepted && p.Phase != PhasePublished && p.Phase != PhaseReady {
 		return p.ACI == "" && p.PNI == "" && p.DeviceID == 0 && p.PublicationToken == ""
 	}
 
@@ -110,7 +111,7 @@ func (p *Pending) validIntent() bool {
 			return slices.Contains([]RegistrationOperation{OpNone, OpCaptcha, OpSMS, OpVoice, OpVerify}, p.Operation)
 		case PhaseVerified:
 			return p.Operation == OpNone
-		case PhaseLocked, PhaseRecovered, PhaseAccepted, PhasePublished:
+		case PhaseLocked, PhaseRecovered, PhaseAccepted, PhasePublished, PhaseReady:
 			return false
 		}
 
@@ -128,9 +129,26 @@ func (p *Pending) validAccountIntent() bool {
 		return slices.Contains([]RegistrationOperation{OpNone, OpRestore, OpCreate}, p.Operation)
 	case PhaseAccepted:
 		return p.Operation == OpNone && (p.PublicationToken == "" || isToken(p.PublicationToken))
-	case PhasePublished:
-		return isToken(p.PublicationToken) && slices.Contains([]RegistrationOperation{OpNone, OpSetup}, p.Operation)
+	case PhasePublished, PhaseReady:
+		return p.validSetup()
 	case PhaseStarting, PhaseSession:
+		return false
+	}
+
+	return false
+}
+
+func (p *Pending) validSetup() bool {
+	return isToken(p.PublicationToken) && (p.Operation == OpNone || (p.Phase == PhasePublished && p.Operation == OpSetup))
+}
+
+func (p *Pending) canRetire() bool {
+	switch p.Phase {
+	case PhaseStarting, PhaseSession, PhaseReady:
+		return true
+	case PhaseVerified:
+		return p.Operation == OpNone
+	case PhaseLocked, PhaseRecovered, PhaseAccepted, PhasePublished:
 		return false
 	}
 
@@ -180,7 +198,7 @@ func (p *Pending) validPhaseChange(from RegistrationPhase) bool {
 		return p.Phase == PhaseSession || (p.Phase == PhaseVerified && p.Operation == OpNone)
 	case PhaseVerified, PhaseLocked, PhaseRecovered:
 		return p.Phase == from
-	case PhaseAccepted, PhasePublished:
+	case PhaseAccepted, PhasePublished, PhaseReady:
 		return false
 	}
 
@@ -196,7 +214,11 @@ func (p *Pending) followsAcceptance(old *Pending) bool {
 		return true
 	}
 
-	return p.Phase == PhasePublished && p.PublicationToken == old.PublicationToken
+	if p.PublicationToken != old.PublicationToken {
+		return false
+	}
+
+	return p.Phase == PhasePublished || (p.Phase == PhaseReady && old.Operation == OpSetup)
 }
 
 // Registration holds one number lock across all checkpoints of one command.
@@ -280,11 +302,16 @@ func (j *Registration) Save(p *Pending) error {
 	return err
 }
 
-// Retire removes only the checkpoint, retaining the stable lock.
+// Retire removes an abandoned pre-creation session or a durable ready
+// checkpoint. Ambiguous creation and unfinished setup must remain resumable.
 func (j *Registration) Retire() error {
 	pending, err := j.Load()
 	if err != nil || pending == nil {
 		return err
+	}
+
+	if !pending.canRetire() {
+		return ErrRegistrationState
 	}
 
 	err = j.remove()
