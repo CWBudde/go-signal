@@ -63,6 +63,9 @@ type Pending struct {
 	NextSMS                 *time.Time            `json:"nextSms,omitempty"`
 	NextCall                *time.Time            `json:"nextCall,omitempty"`
 	NextVerificationAttempt *time.Time            `json:"nextVerificationAttempt,omitempty"`
+	RetrySMS                *time.Time            `json:"retrySms,omitempty"`
+	RetryCall               *time.Time            `json:"retryCall,omitempty"`
+	RetryVerification       *time.Time            `json:"retryVerification,omitempty"`
 	RetryAt                 *time.Time            `json:"retryAt,omitempty"`
 	LockUntil               *time.Time            `json:"lockUntil,omitempty"`
 	AttemptsLeft            *int                  `json:"attemptsLeft,omitempty"`
@@ -186,10 +189,16 @@ func (p *Pending) validStep(old *Pending) bool {
 	}
 
 	if old.Operation != OpNone && p.Operation != OpNone {
-		return false
+		return p.recordsStartDelay(old)
 	}
 
 	return p.validPhaseChange(old.Phase)
+}
+
+// An unsuccessful start can return Retry-After without a session ID.
+// Only checkpoint that delay once, keeping the original start intent.
+func (p *Pending) recordsStartDelay(old *Pending) bool {
+	return old.Phase == PhaseStarting && p.Phase == PhaseStarting && old.RetryAt == nil && p.RetryAt != nil
 }
 
 func (p *Pending) validPhaseChange(from RegistrationPhase) bool {
