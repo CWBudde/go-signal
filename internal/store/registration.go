@@ -21,6 +21,7 @@ var (
 type (
 	RegistrationPhase     string
 	RegistrationOperation string
+	RegistrationRejection string
 )
 
 const (
@@ -29,6 +30,7 @@ const (
 	PhaseVerified  RegistrationPhase = "verified"
 	PhaseLocked    RegistrationPhase = "locked"
 	PhaseRecovered RegistrationPhase = "recovered"
+	PhaseRejected  RegistrationPhase = "rejected"
 	PhaseAccepted  RegistrationPhase = "accepted"
 	PhasePublished RegistrationPhase = "published"
 	PhaseReady     RegistrationPhase = "ready"
@@ -43,6 +45,11 @@ const (
 	OpRestore RegistrationOperation = "restore"
 	OpSetup   RegistrationOperation = "setup"
 
+	RejectDenied      RegistrationRejection = "denied"
+	RejectTransfer    RegistrationRejection = "transfer"
+	RejectExpired     RegistrationRejection = "expired"
+	RejectRateLimited RegistrationRejection = "rate_limited"
+
 	maxPendingSize = 1 << 20
 )
 
@@ -56,6 +63,7 @@ type Pending struct {
 	AttemptID               string                `json:"attemptId"`
 	Phase                   RegistrationPhase     `json:"phase"`
 	Operation               RegistrationOperation `json:"operation"`
+	Rejection               RegistrationRejection `json:"rejection,omitempty"`
 	SessionID               string                `json:"sessionId,omitempty"`
 	Challenges              []string              `json:"challenges,omitempty"`
 	AllowedToRequestCode    bool                  `json:"allowedToRequestCode,omitempty"`
@@ -102,6 +110,10 @@ func (p *Pending) validPublication() bool {
 }
 
 func (p *Pending) validIntent() bool {
+	if p.Phase != PhaseRejected && p.Rejection != "" {
+		return false
+	}
+
 	if (p.SessionID == "") != (p.Phase == PhaseStarting) {
 		return false
 	}
@@ -114,7 +126,7 @@ func (p *Pending) validIntent() bool {
 			return slices.Contains([]RegistrationOperation{OpNone, OpCaptcha, OpSMS, OpVoice, OpVerify}, p.Operation)
 		case PhaseVerified:
 			return p.Operation == OpNone
-		case PhaseLocked, PhaseRecovered, PhaseAccepted, PhasePublished, PhaseReady:
+		case PhaseLocked, PhaseRecovered, PhaseRejected, PhaseAccepted, PhasePublished, PhaseReady:
 			return false
 		}
 
@@ -130,6 +142,10 @@ func (p *Pending) validAccountIntent() bool {
 		return slices.Contains([]RegistrationOperation{OpNone, OpCreate}, p.Operation)
 	case PhaseLocked:
 		return slices.Contains([]RegistrationOperation{OpNone, OpRestore, OpCreate}, p.Operation)
+	case PhaseRejected:
+		return p.Operation == OpNone && slices.Contains([]RegistrationRejection{
+			RejectDenied, RejectTransfer, RejectExpired, RejectRateLimited,
+		}, p.Rejection)
 	case PhaseAccepted:
 		return p.Operation == OpNone && (p.PublicationToken == "" || isToken(p.PublicationToken))
 	case PhasePublished, PhaseReady:
@@ -147,7 +163,7 @@ func (p *Pending) validSetup() bool {
 
 func (p *Pending) canRetire() bool {
 	switch p.Phase {
-	case PhaseStarting, PhaseSession, PhaseReady:
+	case PhaseStarting, PhaseSession, PhaseRejected, PhaseReady:
 		return true
 	case PhaseVerified:
 		return p.Operation == OpNone
@@ -181,10 +197,16 @@ func (p *Pending) follows(old *Pending) bool {
 func (p *Pending) validStep(old *Pending) bool {
 	if old.Operation == OpCreate {
 		// A verified session cannot resolve an ambiguous creation.
-		return p.Operation == OpNone && (p.Phase == PhaseLocked || p.Phase == PhaseAccepted && p.PublicationToken == "")
+		return p.Operation == OpNone && p.PublicationToken == "" &&
+			slices.Contains([]RegistrationPhase{PhaseRejected, PhaseLocked, PhaseAccepted}, p.Phase)
 	}
 
-	if old.Phase == PhaseAccepted || old.Phase == PhasePublished {
+	if p.Phase == PhaseRejected {
+		// A session refresh can prove expiry before another creation request.
+		return old.Phase == PhaseLocked && old.Operation == OpNone && p.Rejection == RejectExpired
+	}
+
+	if slices.Contains([]RegistrationPhase{PhaseAccepted, PhasePublished}, old.Phase) {
 		return p.followsAcceptance(old)
 	}
 
@@ -207,7 +229,7 @@ func (p *Pending) validPhaseChange(from RegistrationPhase) bool {
 		return p.Phase == PhaseSession || (p.Phase == PhaseVerified && p.Operation == OpNone)
 	case PhaseVerified, PhaseLocked, PhaseRecovered:
 		return p.Phase == from
-	case PhaseAccepted, PhasePublished, PhaseReady:
+	case PhaseRejected, PhaseAccepted, PhasePublished, PhaseReady:
 		return false
 	}
 

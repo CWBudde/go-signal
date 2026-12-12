@@ -19,3 +19,7 @@ func (s *Service) RunSession(ctx context.Context, j *store.Registration, req sig
 ) {
 	return s.session(ctx, j, req, verify)
 }
+
+func (s *Service) RunCreate(ctx context.Context, j *store.Registration, p *store.Pending) (*LockChallenge, error) {
+	return s.create(ctx, j, p)
+}

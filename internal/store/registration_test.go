@@ -379,3 +379,34 @@ func TestRegistrationJournalOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistrationJournalRejection(t *testing.T) {
+	t.Parallel()
+	j := lockJournal(t, openDir(t, io.Discard))
+	p := journalStart()
+	journalOK(t, j.Save(p))
+	p.Phase, p.SessionID, p.Operation = store.PhaseVerified, journalSession, store.OpNone
+	p.Material = []byte("keys")
+	journalOK(t, j.Save(p))
+
+	p.Phase, p.Rejection = store.PhaseRejected, store.RejectDenied
+	if !errors.Is(j.Save(p), store.ErrRegistrationState) {
+		t.Fatal("rejected without intent")
+	}
+
+	p.Phase, p.Operation, p.Rejection = store.PhaseVerified, store.OpCreate, ""
+	journalOK(t, j.Save(p))
+
+	p.Phase, p.Operation, p.Rejection = store.PhaseRejected, store.OpNone, "unknown"
+	if !errors.Is(j.Save(p), store.ErrRegistrationState) {
+		t.Fatal("unknown rejection")
+	}
+
+	p.Rejection = store.RejectDenied
+	journalOK(t, j.Save(p))
+
+	p.Phase, p.Operation, p.Rejection = store.PhaseVerified, store.OpCreate, ""
+	if !errors.Is(j.Save(p), store.ErrRegistrationState) {
+		t.Fatal("replayed after rejection")
+	}
+}
