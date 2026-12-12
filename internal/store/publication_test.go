@@ -916,3 +916,28 @@ func TestPublishChecked(t *testing.T) {
 
 	stateCheck(t, attempt.Close())
 }
+
+func TestReimportReusedInodes(t *testing.T) {
+	t.Parallel()
+	dir := openDir(t, io.Discard)
+	entry := importedEntry()
+	publish(t, dir, entry)
+	first := stateValue(openRegistered(dir, entry.ACI, store.OpenSnapshot, store.Generation{}))(t)
+	closeOpened(t, first)
+	stateCheck(t, dir.RemoveAccount(entry.ACI))
+	publish(t, dir, entry)
+	second := stateValue(openRegistered(dir, entry.ACI, store.OpenSnapshot, store.Generation{}))(t)
+	closeOpened(t, second)
+	stale := first.Generation.WithReusedFiles(second.Generation)
+
+	opened, err := openRegistered(dir, entry.ACI, store.OpenConnected, stale)
+	if opened != nil {
+		closeOpened(t, opened)
+	}
+
+	if !errors.Is(err, store.ErrAccountChanged) {
+		t.Fatalf("reused inode pair accepted stale generation: %v", err)
+	}
+
+	closeOpened(t, stateValue(openRegistered(dir, entry.ACI, store.OpenConnected, second.Generation))(t))
+}

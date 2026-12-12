@@ -24,6 +24,10 @@ including where the implementation differs from the reviewed draft. No fork chan
     holds the account, an outdated database is `ErrAccountInUse` and is left alone.
   - Passing a snapshot's generation makes a later connected open fail with
     `ErrAccountChanged` if the account was replaced meanwhile.
+    New imports persist their random attempt token in a private `.import-generation` file.
+    The generation check compares it alongside the directory and database identities so
+    reusing both inode numbers cannot reconnect a stale snapshot after reimport. Linked
+    accounts and older imports without this file retain the original file checks.
 - **Client.** `device` opens snapshots; Connect and Unlink open connected with the snapshot's
   generation (`lockAccount`). Linking creates the directory under the registry lock. Unlink
   removes the entry and moves the directory to `.removed/` under the registry lock, then

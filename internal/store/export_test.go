@@ -98,3 +98,9 @@ func (s *Store) ProtocolTrustForTest(ctx context.Context, account string, rec Id
 
 	return trust, nil
 }
+
+// WithReusedFiles simulates the filesystem recycling both inode numbers.
+func (g Generation) WithReusedFiles(current Generation) Generation {
+	g.dir, g.db = current.dir, current.db
+	return g
+}

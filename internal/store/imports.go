@@ -136,6 +136,12 @@ func (im *Import) Build(ctx context.Context, aci string, build func(context.Cont
 	}
 
 	if err == nil {
+		// Persist the unique import generation independently of the temporary
+		// ownership marker, which recovery removes after registration.
+		err = writeDurable(filepath.Join(dir, generationFile), []byte(im.token))
+	}
+
+	if err == nil {
 		err = syncStaged(dir, im.stage)
 	}
 

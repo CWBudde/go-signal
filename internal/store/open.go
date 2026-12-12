@@ -29,15 +29,19 @@ const (
 	OpenConnected
 )
 
+const generationFile = ".import-generation"
+
 // Generation identifies the files of an opened account, so that a later open can tell whether
 // the account was removed or replaced in between. The zero value matches any account.
 type Generation struct {
 	dir, db fs.FileInfo
+	// Directory and database inode numbers can both be recycled after unlink.
+	token string
 }
 
 // matches reports whether other has the files of g, or g is zero.
 func (g Generation) matches(other Generation) bool {
-	return g.dir == nil || (os.SameFile(g.dir, other.dir) && os.SameFile(g.db, other.db))
+	return g.dir == nil || (g.token == other.token && os.SameFile(g.dir, other.dir) && os.SameFile(g.db, other.db))
 }
 
 // Opened is an account opened by OpenRegistered.
@@ -163,7 +167,41 @@ func (d *Dir) generation(aci string) (Generation, error) {
 		return Generation{}, fmt.Errorf("%w: %s: %w", ErrAccountMissing, path, err)
 	}
 
-	return Generation{dir: dirInfo, db: dbInfo}, nil
+	token, err := importGeneration(dir)
+	if err != nil {
+		return Generation{}, err
+	}
+
+	return Generation{dir: dirInfo, db: dbInfo, token: token}, nil
+}
+
+// Linked accounts and imports predating generation markers have no token.
+func importGeneration(dir string) (string, error) {
+	path := filepath.Join(dir, generationFile)
+
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("inspect import generation: %w", err)
+	}
+
+	if !info.Mode().IsRegular() || info.Size() != 2*tokenBytes {
+		return "", fmt.Errorf("%w: invalid import generation", ErrAccountChanged)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read import generation: %w", err)
+	}
+
+	if !isToken(string(raw)) {
+		return "", fmt.Errorf("%w: invalid import generation", ErrAccountChanged)
+	}
+
+	return string(raw), nil
 }
 
 // lockRegistered tries the lock of the registered account aci without waiting and returns the
