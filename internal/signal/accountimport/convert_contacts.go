@@ -151,6 +151,10 @@ func (c *conversion) recipient(ctx context.Context, row sourceRow, contacts *con
 }
 
 func validCachedContact(row sourceRow, rec *types.Recipient) bool {
+	if row.null("storage_record") {
+		return true
+	}
+
 	cached := &signalpb.ContactRecord{}
 
 	err := proto.Unmarshal(row.blob("storage_record"), cached)
@@ -163,6 +167,10 @@ func validCachedContact(row sourceRow, rec *types.Recipient) bool {
 }
 
 func cachedID(local uuid.UUID, text string, raw []byte) bool {
+	if text == "" && len(raw) == 0 {
+		return local == uuid.Nil
+	}
+
 	if text != "" && !strings.EqualFold(text, local.String()) {
 		return false
 	}

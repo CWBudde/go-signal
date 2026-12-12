@@ -237,3 +237,29 @@ func TestAccountImportContactsGroupsPNIOnly(t *testing.T) {
 		t.Fatal("lost PNI-only fields")
 	}
 }
+
+func TestAccountImportCachedContactIDs(t *testing.T) {
+	t.Parallel()
+
+	peerID := uuid.MustParse(snapshotOtherACI)
+	for _, testCase := range []struct {
+		name   string
+		cached *signalpb.ContactRecord
+		valid  bool
+	}{
+		{"empty", &signalpb.ContactRecord{}, false},
+		{"missing PNI", &signalpb.ContactRecord{Aci: snapshotOtherACI}, false},
+		{"missing ACI", &signalpb.ContactRecord{PniBinary: peerID[:]}, false},
+		{"conflicting", &signalpb.ContactRecord{Aci: snapshotOtherACI, AciBinary: uuid.Nil[:], Pni: snapshotOtherACI}, false},
+		{"mixed", &signalpb.ContactRecord{Aci: snapshotOtherACI, PniBinary: peerID[:]}, true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			tree := conversionTree(t)
+			raw := must(proto.Marshal(testCase.cached))(t)
+			editSQLFixture(t, tree, contactRows+fmt.Sprintf(
+				"UPDATE recipient SET storage_id=randomblob(16), storage_record=X'%x'", raw))
+			convertedStore(t, tree, testCase.valid)
+		})
+	}
+}
