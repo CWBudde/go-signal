@@ -267,7 +267,10 @@ func TestOwnProfileFreshnessAndLifecycle(t *testing.T) { //nolint:cyclop,funlen,
 				})
 			}
 
-			body, _ := json.Marshal(raw)
+			body, err := json.Marshal(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			return profileHTTPResponse(200, string(body)), nil
 		})))
@@ -294,7 +297,10 @@ func TestOwnProfileFreshnessAndLifecycle(t *testing.T) { //nolint:cyclop,funlen,
 					return profileHTTPResponse(code, ""), nil
 				}
 
-				body, _ := json.Marshal(validRawProfile(t))
+				body, err := json.Marshal(validRawProfile(t))
+				if err != nil {
+					t.Fatal(err)
+				}
 
 				return profileHTTPResponse(200, string(body)), nil
 			})))
