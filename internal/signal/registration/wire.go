@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -310,9 +311,32 @@ func (r Request) parseReply(reply *signalpb.WebSocketResponseMessage) (Response,
 	return result, nil
 }
 
+// encoding/json silently treats null as an omitted scalar. Rust applies
+// defaults only for missing fields, and permits null for Option fields.
+func decodeObject(body []byte, dest any, nonNullable ...string) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil || fields == nil {
+		return false
+	}
+
+	for key, value := range fields {
+		if string(value) != "null" {
+			continue
+		}
+
+		for _, name := range nonNullable {
+			if strings.EqualFold(name, key) {
+				return false
+			}
+		}
+	}
+
+	return json.Unmarshal(body, dest) == nil
+}
+
 func (r Request) sessionState(body []byte, recovering bool) *Session {
-	var state *Session
-	if json.Unmarshal(body, &state) != nil || state == nil {
+	var state Session
+	if !decodeObject(body, &state, "id", "allowedToRequestCode", "verified", "requestedInformation") {
 		return nil
 	}
 
@@ -328,6 +352,11 @@ func (r Request) sessionState(body []byte, recovering bool) *Session {
 }
 
 func (state *Session) checkedDelays() *Session {
+	// A null element decoded into []string would silently become empty.
+	if slices.Contains(state.RequestedInformation, "") {
+		return nil
+	}
+
 	for _, delay := range []*int{state.NextSMS, state.NextCall, state.NextVerificationAttempt} {
 		if delay != nil && (*delay < 0 || *delay > math.MaxInt32) {
 			return nil
@@ -340,7 +369,7 @@ func (state *Session) checkedDelays() *Session {
 func (r Request) acceptance(body []byte) (Response, error) {
 	// The registration endpoint establishes primary device 1 even when deviceId is absent.
 	accepted := Acceptance{DeviceID: 1}
-	if json.Unmarshal(body, &accepted) != nil || accepted.DeviceID != 1 ||
+	if !decodeObject(body, &accepted, "deviceId") || accepted.DeviceID != 1 ||
 		(accepted.Number != "" && accepted.Number != r.Number) || accepted.ACI == accepted.PNI {
 		return Response{}, ErrMalformed
 	}
@@ -375,16 +404,20 @@ func (r Request) rejection(result *Response, status uint32, body []byte) error {
 		}
 	}
 
-	return r.sessionRejection(status)
+	return r.sessionRejection(status, body)
 }
 
-func (r Request) sessionRejection(status uint32) error {
+func (r Request) sessionRejection(status uint32, body []byte) error {
 	switch status {
 	case http.StatusBadRequest, http.StatusNotFound:
 		if r.Operation != Start {
 			return ErrExpired
 		}
-	case http.StatusTeapot, statusCodeNotDeliverable:
+	case statusCodeNotDeliverable:
+		if r.Operation == Deliver {
+			return deliveryFailure(body)
+		}
+	case http.StatusTeapot:
 		if r.Operation == Deliver {
 			return ErrUnavailable
 		}
@@ -395,6 +428,18 @@ func (r Request) sessionRejection(status uint32) error {
 	}
 
 	return ErrDenied
+}
+
+func deliveryFailure(body []byte) error {
+	var failure struct {
+		Reason           string `json:"reason"`
+		PermanentFailure bool   `json:"permanentFailure"`
+	}
+	if !decodeObject(body, &failure, "reason", "permanentFailure") {
+		return ErrMalformed
+	}
+
+	return ErrUnavailable
 }
 
 func (result *Response) lockChallenge(body []byte) error {
