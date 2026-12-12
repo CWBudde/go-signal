@@ -148,7 +148,13 @@ func TestAccountImportFirstStorageFetch(t *testing.T) {
 		version         uint64
 		match, expected bool
 	}{
-		{6, false, true}, {7, true, true}, {7, false, true}, {8, false, true}, {9, true, true}, {10, false, false},
+		{5, false, true},
+		{6, false, true},
+		{7, true, true},
+		{7, false, true},
+		{8, false, true},
+		{9, true, true},
+		{10, false, false},
 	} {
 		client := signalmeow.NewClient(device, zerolog.Nop(), func(events.SignalEvent) bool { return true })
 		contact := &signalpb.ContactRecord{
@@ -165,6 +171,10 @@ func TestAccountImportFirstStorageFetch(t *testing.T) {
 			{StorageRecord: &signalpb.StorageRecord{Record: &signalpb.StorageRecord_Account{Account: account}}},
 			{StorageRecord: &signalpb.StorageRecord{Record: &signalpb.StorageRecord_Contact{Contact: contact}}},
 		}}
+		if step.version == 5 {
+			update.NewRecords = nil
+		}
+
 		check(t, client.ApplyStorage(ctx, update))
 		device = must(data.Devices.DeviceByACI(ctx, uuid.MustParse(snapshotACI)))(t)
 
