@@ -17,14 +17,15 @@ const syncLater = `The rest arrives with received messages; run "go-signal accou
 var errConfirmUnlink = errors.New("account unlink removes this device from the account and deletes " +
 	"its local data (keys, messages); pass --yes to confirm")
 
-func newAccountCmd(clients *clientOpener, printers *printerFactory) *cobra.Command {
+func newAccountCmd(clients *clientOpener, printers *printerFactory, importer app.AccountImporter) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "account",
-		Short: "Show, sync or unlink the linked account",
+		Short: "Import, show, sync or unlink an account",
 		Args:  cobra.NoArgs,
 	}
 
 	cmd.AddCommand(
+		newAccountImportCmd(clients.cfg, importer, printers),
 		newAccountShowCmd(clients, printers),
 		newAccountSyncCmd(clients, printers),
 		newAccountUnlinkCmd(clients, printers),
