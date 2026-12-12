@@ -133,7 +133,16 @@ func normalizePIN(raw []byte) []byte {
 	digits := make([]byte, 0, len(pin))
 	for _, digit := range string(pin) {
 		if !unicode.IsDigit(digit) {
-			return norm.NFKD.Bytes(pin)
+			// x/text inserts U+034F for stream safety after 30 non-starters.
+			// Reject such changes before dialing SVR. Literal joiners belong to the PIN.
+			normalized := norm.NFKD.Bytes(pin)
+
+			joiner := []byte(norm.GraphemeJoiner)
+			if bytes.Count(normalized, joiner) != bytes.Count(pin, joiner) {
+				return nil
+			}
+
+			return normalized
 		}
 
 		first := digit

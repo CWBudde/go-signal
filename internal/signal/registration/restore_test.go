@@ -375,3 +375,32 @@ func TestRegistrationSVR2Accepted(t *testing.T) {
 		t.Fatal("incorrect acceptance after restore")
 	}
 }
+
+func TestRegistrationSVR2StreamSafePIN(t *testing.T) {
+	t.Parallel()
+
+	const joiner = "\u034f"
+
+	marks := strings.Repeat("\u0301", 30)
+
+	literal := "a" + marks + joiner + "\u0301"
+	if string(reg.NormalizePIN([]byte(literal))) != literal {
+		t.Fatal("lost literal grapheme joiner")
+	}
+
+	for _, pin := range []string{"a" + marks + "\u0301", literal + marks} {
+		if len(reg.NormalizePIN([]byte(pin))) != 0 {
+			t.Fatal("accepted a PIN changed by stream-safe normalization")
+		}
+	}
+
+	test := newRestorePeer(t, "bad0")
+
+	err := test.serviceUnderTest.RunRestore(t.Context(), test.journal, test.challenge, signal.RegistrationRequest{
+		Number: createNumber,
+		Read:   func(context.Context, signal.SecretKind) ([]byte, error) { return []byte("a" + marks + "\u0301"), nil },
+	})
+	if !errors.Is(err, reg.ErrLocked) || test.load().Operation != store.OpNone {
+		t.Fatal("started recovery with an altered PIN")
+	}
+}
