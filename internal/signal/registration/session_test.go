@@ -106,7 +106,7 @@ func (peer *sessionPeer) intent(req reg.Request, p *store.Pending) {
 	case reg.Verify:
 		peer.checkIntent(p.Operation, store.OpVerify, req.Code, "123456")
 	case reg.Resume:
-	case reg.Create:
+	case reg.Create, reg.Inventory, reg.Upload:
 		t.Fatal("unexpected creation")
 	}
 }

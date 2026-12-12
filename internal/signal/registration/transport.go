@@ -5,12 +5,15 @@ package registration
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/cwbudde/mautrix-signal/pkg/signalmeow/protobuf/signalpb"
 	"github.com/cwbudde/mautrix-signal/pkg/signalmeow/web"
+	"google.golang.org/protobuf/proto"
 )
 
 type Transport interface {
@@ -47,30 +50,35 @@ func (chat chatTransport) Do(ctx context.Context, req Request) (Response, error)
 		return Response{}, err
 	}
 
+	headers := http.Header{
+		"User-Agent":               {web.UserAgent},
+		"X-Signal-Agent":           {web.SignalAgent},
+		"X-Signal-Receive-Stories": {"false"},
+	}
+
+	if req.authenticated() {
+		auth := base64.StdEncoding.EncodeToString([]byte(req.Auth.Username + ":" + req.Auth.Password))
+
+		headers.Set("Authorization", "Basic "+auth)
+	}
+
 	conn, resp, err := websocket.Dial(ctx, chat.origin+web.WebsocketPath, &websocket.DialOptions{
 		HTTPClient: &http.Client{
 			Transport:     &http.Transport{TLSClientConfig: chat.tlsConfig.Clone(), DisableKeepAlives: true},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		HTTPHeader: http.Header{
-			"User-Agent":               {web.UserAgent},
-			"X-Signal-Agent":           {web.SignalAgent},
-			"X-Signal-Receive-Stories": {"false"},
-		},
+		HTTPHeader: headers,
 	})
 	if err != nil {
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-
-		return Response{}, connectionFailure(ctx, err)
+		return Response{}, dialFailure(ctx, req, resp, err)
 	}
 	defer func() { _ = conn.CloseNow() }()
 
 	conn.SetReadLimit(maxReply)
 
 	response, err := exchange(ctx, conn, req, frame)
-	if req.Operation != Resume && (errors.Is(err, ErrTransport) || errors.Is(err, ErrMalformed)) {
+	if req.Operation != Resume && req.Operation != Inventory &&
+		(errors.Is(err, ErrTransport) || errors.Is(err, ErrMalformed)) {
 		return Response{}, errors.Join(ErrUncertain, err)
 	}
 
@@ -83,16 +91,30 @@ func exchange(ctx context.Context, conn *websocket.Conn, req Request, frame []by
 		return Response{}, connectionFailure(ctx, err)
 	}
 
-	kind, reply, err := conn.Read(ctx)
-	if err != nil {
-		return Response{}, connectionFailure(ctx, err)
+	// Authenticated connections may receive server pushes before the reply.
+	// Never acknowledge messages or start a receive loop during registration.
+	for range 64 {
+		kind, reply, err := conn.Read(ctx)
+		if err != nil {
+			return Response{}, connectionFailure(ctx, err)
+		}
+
+		if kind != websocket.MessageBinary {
+			return Response{}, ErrMalformed
+		}
+
+		if req.authenticated() {
+			var msg signalpb.WebSocketMessage
+			if proto.Unmarshal(reply, &msg) == nil && msg.GetType() == signalpb.WebSocketMessage_REQUEST &&
+				msg.GetRequest() != nil && msg.GetResponse() == nil {
+				continue
+			}
+		}
+
+		return req.decode(reply)
 	}
 
-	if kind != websocket.MessageBinary {
-		return Response{}, ErrMalformed
-	}
-
-	return req.decode(reply)
+	return Response{}, ErrMalformed
 }
 
 // Never wrap websocket errors, response text, URLs, or caller cancellation causes.
@@ -102,4 +124,18 @@ func connectionFailure(ctx context.Context, err error) error {
 	}
 
 	return errors.Join(ErrTransport, ctx.Err())
+}
+
+func dialFailure(ctx context.Context, req Request, resp *http.Response, err error) error {
+	if resp != nil {
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+
+		if req.authenticated() && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+			return ErrDenied
+		}
+	}
+
+	return connectionFailure(ctx, err)
 }

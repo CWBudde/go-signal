@@ -420,7 +420,7 @@ func (run *sessionRun) retry(req Request, response Response) {
 			} else {
 				p.RetryCall = retryAt
 			}
-		case Resume, Create:
+		case Resume, Create, Inventory, Upload:
 		}
 	}
 }

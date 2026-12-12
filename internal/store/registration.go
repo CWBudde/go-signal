@@ -81,6 +81,7 @@ type Pending struct {
 	ACI                     string                `json:"aci,omitempty"`
 	PNI                     string                `json:"pni,omitempty"`
 	DeviceID                int                   `json:"deviceId,omitempty"`
+	UploadScope             string                `json:"uploadScope,omitempty"`
 	PublicationToken        string                `json:"publicationToken,omitempty"`
 }
 
@@ -94,11 +95,19 @@ func (p *Pending) valid(number string) bool {
 		return false
 	}
 
+	if !p.validScope() {
+		return false
+	}
+
 	if p.AttemptsLeft != nil && *p.AttemptsLeft < 0 {
 		return false
 	}
 
 	return p.validIntent() && p.validPublication()
+}
+
+func (p *Pending) validScope() bool {
+	return p.UploadScope == "" || p.Operation == OpSetup && (p.UploadScope == "aci" || p.UploadScope == "pni")
 }
 
 func (p *Pending) validPublication() bool {
@@ -246,6 +255,14 @@ func (p *Pending) followsAcceptance(old *Pending) bool {
 	}
 
 	if p.PublicationToken != old.PublicationToken {
+		return false
+	}
+
+	return p.followsSetup(old)
+}
+
+func (p *Pending) followsSetup(old *Pending) bool {
+	if old.UploadScope != "" && (p.Operation != OpSetup || p.UploadScope != "" && p.UploadScope != old.UploadScope) {
 		return false
 	}
 

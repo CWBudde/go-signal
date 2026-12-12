@@ -30,10 +30,15 @@ const (
 	Captcha
 	Deliver
 	Verify
+	Inventory
+	Upload
 	Create
 )
 
 type Request struct {
+	Auth                                                 Credentials `json:"-"`
+	PNI                                                  bool
+	Keys                                                 *KeyBatch
 	Operation                                            Operation
 	Number, SessionID, Language, Delivery, Captcha, Code string
 	Payload                                              RegistrationPayload
@@ -71,6 +76,7 @@ type SignedPreKey struct {
 }
 
 type Response struct {
+	Inventory  *Counts
 	Session    *Session
 	Acceptance *Acceptance
 	Lock       *LockChallenge
@@ -137,7 +143,7 @@ func validID(id string) bool {
 func (r Request) frame() ([]byte, error) {
 	msg := &signalpb.WebSocketRequestMessage{Id: proto.Uint64(requestID)}
 
-	if r.Operation != Start && r.Operation != Create && !validID(r.SessionID) {
+	if !r.authenticated() && r.Operation != Start && r.Operation != Create && !validID(r.SessionID) {
 		return nil, ErrInvalidRequest
 	}
 
@@ -173,6 +179,8 @@ func (r Request) populate(msg *signalpb.WebSocketRequestMessage) (any, error) {
 	msg.Path = new(path)
 
 	switch r.Operation {
+	case Inventory, Upload:
+		return r.keyRequest(msg)
 	case Resume:
 		msg.Verb = new(http.MethodGet)
 		return nil, nil //nolint:nilnil // GET has no request body.
@@ -294,11 +302,19 @@ func (r Request) parseReply(reply *signalpb.WebSocketResponseMessage) (Response,
 		}
 	}
 
+	if r.authenticated() {
+		return r.keyReply(status, jsonBody, result)
+	}
+
 	if status >= http.StatusMultipleChoices {
 		err := r.rejection(&result, status, jsonBody)
 		return result, err
 	}
 
+	return r.registrationReply(jsonBody, result)
+}
+
+func (r Request) registrationReply(jsonBody []byte, result Response) (Response, error) {
 	if r.Operation == Create {
 		return r.acceptance(jsonBody)
 	}
@@ -477,4 +493,74 @@ func (r Request) recoverSession(result *Response, status uint32, body []byte) {
 			}
 		}
 	}
+}
+
+type KeyBatch struct {
+	Identity []byte           `json:"identityKey"`
+	EC       []map[string]any `json:"preKeys"`
+	PQ       []map[string]any `json:"pqPreKeys"`
+}
+
+type Counts struct{ EC, PQ int }
+
+func (r Request) authenticated() bool { return r.Operation == Inventory || r.Operation == Upload }
+
+func (r Request) keyRequest(msg *signalpb.WebSocketRequestMessage) (any, error) {
+	if r.Auth.Username == "" || r.Auth.Password == "" {
+		return nil, ErrInvalidRequest
+	}
+
+	msg.Path = new("/v2/keys?identity=aci")
+	if r.PNI {
+		msg.Path = new("/v2/keys?identity=pni")
+	}
+
+	if r.Operation == Inventory {
+		msg.Verb = new(http.MethodGet)
+		return nil, nil //nolint:nilnil // GET has no request body.
+	}
+
+	if r.Keys == nil || len(r.Keys.Identity) == 0 || len(r.Keys.EC) == 0 || len(r.Keys.PQ) == 0 {
+		return nil, ErrInvalidRequest
+	}
+
+	msg.Verb = new(http.MethodPut)
+
+	return r.Keys, nil
+}
+
+func (r Request) keyReply(status uint32, body []byte, result Response) (Response, error) {
+	if status == http.StatusTooManyRequests {
+		return result, ErrRateLimited
+	}
+
+	if status >= http.StatusBadRequest {
+		return result, ErrDenied
+	}
+
+	if r.Operation == Upload && (status == http.StatusOK || status == http.StatusNoContent) {
+		return result, nil
+	}
+
+	if r.Operation != Inventory || status != http.StatusOK {
+		return Response{}, ErrMalformed
+	}
+
+	return parseInventory(body, result)
+}
+
+func parseInventory(body []byte, result Response) (Response, error) {
+	var counts struct {
+		EC *int `json:"count"`
+		PQ *int `json:"pqCount"`
+	}
+	if json.Unmarshal(body, &counts) != nil ||
+		counts.EC == nil || counts.PQ == nil || *counts.EC < 0 || *counts.PQ < 0 ||
+		*counts.EC > math.MaxInt32 || *counts.PQ > math.MaxInt32 {
+		return Response{}, ErrMalformed
+	}
+
+	result.Inventory = &Counts{EC: *counts.EC, PQ: *counts.PQ}
+
+	return result, nil
 }
