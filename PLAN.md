@@ -566,7 +566,10 @@ appears on the phone.
 
 ### Phase 17 — Primary registration (on demand)
 
-signalmeow doesn't cover it; build on `libsignalgo` + `web` if there is demand.
+Primary registration was requested on 2026-12-12. The
+[written design](docs/superpowers/specs/2026-12-12-primary-registration-design.md)
+is awaiting review. It covers Linux, both backends and existing registration locks.
+Linked-device operation remains the only shipped mode.
 
 - [ ] Design the registration flow, persistent state and required server operations.
 - [ ] Implement `register` / `verify`.
