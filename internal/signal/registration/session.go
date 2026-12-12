@@ -19,6 +19,7 @@ const smsDelivery = "sms"
 
 type Service struct {
 	transport Transport
+	svr       *svrEndpoint
 	now       func() time.Time
 	language  string
 }

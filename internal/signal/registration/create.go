@@ -4,8 +4,10 @@ package registration
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/cwbudde/go-signal/internal/store"
 )
@@ -67,9 +69,15 @@ func loadCreation(j *store.Registration, p *store.Pending) error {
 	switch {
 	case p.Operation == store.OpCreate:
 		return ErrUncertain
+	case p.Operation == store.OpRestore:
+		// Report the unresolved attempt before accepting fresh explicit input.
+		p.Operation, p.AttemptsLeft = store.OpNone, nil
+		return errors.Join(ErrPINUncertain, j.Save(p))
 	case p.Phase == store.PhaseRejected:
 		return rejectionError(p.Rejection)
-	case p.Operation != store.OpNone || (p.Phase != store.PhaseVerified && p.Phase != store.PhaseLocked):
+	case p.Operation != store.OpNone || !slices.Contains([]store.RegistrationPhase{
+		store.PhaseVerified, store.PhaseLocked, store.PhaseRecovered,
+	}, p.Phase):
 		return store.ErrRegistrationState
 	}
 
@@ -98,12 +106,26 @@ func prepareCreation(j *store.Registration, p *store.Pending) (RegistrationPaylo
 		}
 	}
 
+	return creationPayload(p)
+}
+
+func creationPayload(p *store.Pending) (RegistrationPayload, error) {
 	m, err := DecodeMaterial(p.Material)
-	if err != nil || len(m.RecoveredMaster) != 0 {
+	if err == nil && p.Phase == store.PhaseLocked && len(m.RecoveredMaster) > 0 {
+		return RegistrationPayload{}, ErrLocked
+	}
+
+	if err != nil || (len(m.RecoveredMaster) > 0) != (p.Phase == store.PhaseRecovered) {
 		return RegistrationPayload{}, ErrMaterial
 	}
 
-	return m.Payload(p.SessionID)
+	payload, err := m.Payload(p.SessionID)
+	if err == nil && p.Phase == store.PhaseRecovered {
+		proof := mac256(m.RecoveredMaster, []byte("Registration Lock"))
+		payload.AccountAttributes.RegistrationLock = hex.EncodeToString(proof)
+	}
+
+	return payload, err
 }
 
 func (s *Service) checkLockedSession(ctx context.Context, j *store.Registration, p *store.Pending) error {
@@ -156,7 +178,12 @@ func (s *Service) resolveCreation(j *store.Registration, p *store.Pending,
 		return nil, errors.Join(ErrUncertain, err)
 	}
 
+	proof := p.Phase == store.PhaseRecovered
 	*p = next
+
+	if proof && reply.Lock != nil {
+		return nil, ErrLocked
+	}
 
 	return reply.Lock, nil
 }
