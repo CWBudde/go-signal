@@ -36,6 +36,19 @@ type Import struct {
 	committed bool
 }
 
+// PublicationToken is the generation this attempt will publish.
+func (im *Import) PublicationToken() string { return im.token }
+
+// BeginPublication allocates a fresh stage in the locked registration's directory.
+func (j *Registration) BeginPublication() (*Import, error) {
+	err := j.check()
+	if err != nil {
+		return nil, err
+	}
+
+	return j.dir.BeginImport()
+}
+
 // BeginImport allocates a private import attempt under the registry lock. It fails with
 // ErrImportUnsupported on platforms that can't publish atomically.
 func (d *Dir) BeginImport() (*Import, error) {
@@ -112,6 +125,13 @@ func (d *Dir) allocateAttempt() (*Import, error) {
 func (im *Import) Build(ctx context.Context, aci string, build func(context.Context, *Store) error,
 	log zerolog.Logger,
 ) error {
+	return im.BuildChecked(ctx, aci, build, nil, log)
+}
+
+// BuildChecked also checks the reopened device before sealing the staged database.
+func (im *Import) BuildChecked(ctx context.Context, aci string, build, check func(context.Context, *Store) error,
+	log zerolog.Logger,
+) error {
 	if im.aci != "" {
 		return fmt.Errorf("%w: account already built", errImportState)
 	}
@@ -132,7 +152,7 @@ func (im *Import) Build(ctx context.Context, aci string, build func(context.Cont
 
 	err = im.d.buildDB(ctx, path, build, log)
 	if err == nil {
-		err = checkBuilt(ctx, path, parsed, log)
+		err = checkBuilt(ctx, path, parsed, check, log)
 	}
 
 	if err == nil {
@@ -186,7 +206,9 @@ func (d *Dir) buildDB(ctx context.Context, path string, build func(context.Conte
 }
 
 // checkBuilt reopens the staged database path without migrating it and checks its device.
-func checkBuilt(ctx context.Context, path string, aci uuid.UUID, log zerolog.Logger) error {
+func checkBuilt(ctx context.Context, path string, aci uuid.UUID, check func(context.Context, *Store) error,
+	log zerolog.Logger,
+) error {
 	opened, err := openCurrent(ctx, path, log)
 	if err != nil {
 		return fmt.Errorf("check staged account: %w", err)
@@ -195,6 +217,10 @@ func checkBuilt(ctx context.Context, path string, aci uuid.UUID, log zerolog.Log
 	device, err := opened.Devices.DeviceByACI(ctx, aci)
 	if err == nil && (device == nil || !device.IsDeviceLoggedIn()) {
 		err = errNotLoggedIn
+	}
+
+	if err == nil && check != nil {
+		err = check(ctx, opened)
 	}
 
 	err = errors.Join(err, opened.Close())

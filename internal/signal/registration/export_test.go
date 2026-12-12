@@ -81,3 +81,16 @@ func (s *Service) SetSVR(origin string, config *tls.Config, simulated bool) {
 		}
 	}
 }
+
+func (s *Service) RunPublish(ctx context.Context, j *store.Registration, p *store.Pending) error {
+	return s.publish(ctx, j, p)
+}
+
+func BuildPrimary(p *store.Pending) func(context.Context, *store.Store) error {
+	m, err := DecodeMaterial(p.Material)
+	if err != nil {
+		panic(err)
+	}
+
+	return primaryDevice{p, m}.build
+}
