@@ -1,5 +1,114 @@
 # Changelog
 
+## [0.4.0](https://github.com/CWBudde/go-signal/compare/v0.3.0...v0.4.0) (2026-12-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* **import:** account databases upgraded to fork schema v30 are refused by older releases; going back means linking again.
+* **import:** the first start migrates account databases to fork schema v29, which older releases refuse to open. To go back, remove the account's local data with this release (`account unlink`) and link again with the older one.
+* **import:** the first start migrates account databases to fork schema v28, which older releases refuse to open. To go back, remove the account's local data with this release (`account unlink`) and link again with the older one.
+
+### Features
+
+* allocate durable poll vote counters ([1de06f9](https://github.com/CWBudde/go-signal/commit/1de06f9fe9f094dc2da31007bb9210f0874fa7e4))
+* apply incoming identity verification sync ([3984881](https://github.com/CWBudde/go-signal/commit/398488199044dbca052267fb64e64a6bfe588f13))
+* cache sticker packs and add MCP sticker tools ([1d22cd0](https://github.com/CWBudde/go-signal/commit/1d22cd047ebc8cfde02a1f1f9ed9bad57e0fb9df))
+* **cli:** add offline account import and versioned output ([2089dce](https://github.com/CWBudde/go-signal/commit/2089dce93869953907740d697217bf635d970306))
+* **cli:** expose register and verify with private input ([e97fc9c](https://github.com/CWBudde/go-signal/commit/e97fc9c07f5d7c17b9b56c9502439a8d7faf63f9))
+* decline PNI group invitations ([f7f60ed](https://github.com/CWBudde/go-signal/commit/f7f60ed9995845a47f3f2b74bc477c1018498e69))
+* expose poll operations through MCP and daemon ([177c57c](https://github.com/CWBudde/go-signal/commit/177c57c230ee2d9c69b5e24085c2edced2137125))
+* import stopped signal-cli linked accounts offline on Linux ([0bcbe3d](https://github.com/CWBudde/go-signal/commit/0bcbe3d9d8bf296bf6fa40fa90130900696b4f9e))
+* **import:** convert protocol state with durable trust and allocators ([712c63d](https://github.com/CWBudde/go-signal/commit/712c63d989a453d9e85eb1ee56125573bae3621d))
+* **import:** define offline account import use case ([1e68b5a](https://github.com/CWBudde/go-signal/commit/1e68b5abb95a0174035192603f2bdbd700307ca1))
+* **import:** establish durable prekey allocation prerequisites ([1380953](https://github.com/CWBudde/go-signal/commit/1380953b58a08f67dd60194321686378c857dfbe))
+* **import:** establish Java protocol compatibility prerequisites ([9ab611c](https://github.com/CWBudde/go-signal/commit/9ab611cbbe474cffce429fe11a6270c582d9e4ac))
+* **import:** guard imported privacy decisions ([23c5429](https://github.com/CWBudde/go-signal/commit/23c542973e74f1059da49922dd78b308b4740f4e))
+* **import:** preserve supported contacts and privacy decisions ([c06c450](https://github.com/CWBudde/go-signal/commit/c06c4505656558521fc6407821924b16cc426833))
+* **import:** publish validated offline conversions recoverably ([476d146](https://github.com/CWBudde/go-signal/commit/476d146340ab44a8a2b906ea09d0e4bcf5a474b6))
+* **import:** read stopped source snapshots without mutation ([c8d7c33](https://github.com/CWBudde/go-signal/commit/c8d7c33cb6661ade884a591d78e3413c82b1b60a))
+* **import:** resolve storage keys from every source form ([3d3aa76](https://github.com/CWBudde/go-signal/commit/3d3aa7639fd31b2912b43855305ee668cdeccd08))
+* **import:** validate stopped account snapshots offline ([79d4175](https://github.com/CWBudde/go-signal/commit/79d4175dd4c008fe8f7f68f6a7a02f97845ebac3))
+* **import:** validate the offline source SQL contract ([3b93004](https://github.com/CWBudde/go-signal/commit/3b930040dfacfaa2d186d8f618ff18c90e44f5f2))
+* **import:** validate the supported signal-cli source contract ([4cfc732](https://github.com/CWBudde/go-signal/commit/4cfc73290c245a9c43cea6812821bc0886202796))
+* persist durable poll projections ([c287765](https://github.com/CWBudde/go-signal/commit/c2877656563c71564826063519d3f268e131e967))
+* receive text and media stories ([7b1f010](https://github.com/CWBudde/go-signal/commit/7b1f010e23491b29c2fc09745bdbd1ba1374a4fc))
+* reconcile contact storage identity verification ([3a30e8f](https://github.com/CWBudde/go-signal/commit/3a30e8f551e45f60e106bcef45b93642f0404e42))
+* refresh QR codes while linking ([480b2ba](https://github.com/CWBudde/go-signal/commit/480b2bae060fefaa72b0c39b821f97882fb62536))
+* register and verify a Linux primary Signal device ([8d3d5ef](https://github.com/CWBudde/go-signal/commit/8d3d5efd0437c99e7a9483c766c85d384c4989a6))
+* **registration:** frame single-attempt Signal requests ([65cee32](https://github.com/CWBudde/go-signal/commit/65cee3297cf47440adc0601460e50a1477df3072))
+* **registration:** freeze ambiguous account creation attempts ([70629f9](https://github.com/CWBudde/go-signal/commit/70629f9cc653bc60d56ae670d16f19bb7754a063))
+* **registration:** preserve primary identities and provisioning keys ([95fc5ee](https://github.com/CWBudde/go-signal/commit/95fc5ee2c6cdc78cebe9989f428c0981a8779d5a))
+* **registration:** resume authenticated setup and protect primary devices ([907fdca](https://github.com/CWBudde/go-signal/commit/907fdca98866938519d2a110757f43025dff9b36))
+* **registration:** resume challenges and verify codes without implicit resends ([6690ab4](https://github.com/CWBudde/go-signal/commit/6690ab4fb72abe2d28361145e6ca977f415838cd))
+* **registration:** verify SVR2 policy and checkpoint PIN recovery ([5ead3f7](https://github.com/CWBudde/go-signal/commit/5ead3f7bea27bc89d2e7ba4783b9501bfc4d3a33))
+* report PNI group self-membership ([1ce9134](https://github.com/CWBudde/go-signal/commit/1ce91348939df120b2c267566b46b1a3bcf6a993))
+* revoke PNI group invitations ([0fbe92b](https://github.com/CWBudde/go-signal/commit/0fbe92bf3a042e293c6047bd05516b80cb9ed1b6))
+* send explicit viewed receipts ([7f1b467](https://github.com/CWBudde/go-signal/commit/7f1b46704c3eaeee413e9f4cb9f9bc22934907ca))
+* send private stories to synced audiences ([54f3b12](https://github.com/CWBudde/go-signal/commit/54f3b12c4093710138979c071c3b2f197ef3be0e))
+* send text and media stories to groups ([02bae86](https://github.com/CWBudde/go-signal/commit/02bae865dc38332fc9b45a5fdcf07fd8fba31be6))
+* show copyable timestamps in plain receive output ([0b13f16](https://github.com/CWBudde/go-signal/commit/0b13f1649ea3587306b5b82af640d7c792ebf0de))
+* show copyable timestamps in plain receive output ([e9154c0](https://github.com/CWBudde/go-signal/commit/e9154c0b2fd248ec4cb5a1034348f40a06066b6e))
+* show last complete account sync ([5c1d9cb](https://github.com/CWBudde/go-signal/commit/5c1d9cbd6b2a450cef70e91b535fc4c129f14a9e))
+* **store:** journal primary registration under a stable number lock ([24f637a](https://github.com/CWBudde/go-signal/commit/24f637a4e0d42f2bed6cdde3b6ceb07bf0528860))
+* **store:** lock the registry and publish imports recoverably ([e3a2967](https://github.com/CWBudde/go-signal/commit/e3a2967cd3ddeb04049bcc9e5466dcc835fda266))
+* **store:** publish confirmed primary devices with generation checks ([0bfb661](https://github.com/CWBudde/go-signal/commit/0bfb661ca8a02ce80d7543d30a195cce24d251d9))
+* support PNI identity management ([6e3ce06](https://github.com/CWBudde/go-signal/commit/6e3ce0692b46d7d1e7d356421f1ac0f55d67847b))
+* support polls in direct chats ([13fd181](https://github.com/CWBudde/go-signal/commit/13fd1813bb137d95526d23b9ca24a316728ee828))
+* support text styles when sending messages ([5e6df28](https://github.com/CWBudde/go-signal/commit/5e6df288ae6d1f6cd5aacc0d8073d7cf20047b1f))
+* sync local ACI identity trust with linked devices ([cbc34cd](https://github.com/CWBudde/go-signal/commit/cbc34cd9cfe14dea4916887a3c8d98204d06607c))
+
+
+### Bug Fixes
+
+* **ci:** satisfy golangci-lint 2.15 checks ([fb772ec](https://github.com/CWBudde/go-signal/commit/fb772ecd80bbe3aad61836cc254beed41e4e5201))
+* **cli:** reject write-only registration descriptors before polling ([78ea47b](https://github.com/CWBudde/go-signal/commit/78ea47bcf075e67779409bb361d9a9e360f8efde))
+* enforce identity trust for group sender-key sends ([96aa6f1](https://github.com/CWBudde/go-signal/commit/96aa6f160fba2c500ccfcf9ed25be5e64bd50d22))
+* flush received message acknowledgements before shutdown ([0f1a11c](https://github.com/CWBudde/go-signal/commit/0f1a11cff33aa3741fa36cc585e3e04395e259d8))
+* **import:** pin destination paths and reject unsafe recovery links and invalid records ([94aae1c](https://github.com/CWBudde/go-signal/commit/94aae1c3d76c147fb9b167bb8ed8e447d6cd3e91))
+* **import:** require cached contacts to identify each local service ID ([f7f7c8e](https://github.com/CWBudde/go-signal/commit/f7f7c8e1f3ecf38671d04944a658384dede7c435))
+* **import:** revalidate source cache during SQL validation ([18e9727](https://github.com/CWBudde/go-signal/commit/18e9727dc3f8b85dd7d616de34171be9d07325ec))
+* pin receive key-check lifecycle repair ([51b5ac6](https://github.com/CWBudde/go-signal/commit/51b5ac67056e24084d379f6e38af1045d23a6378))
+* pin websocket lifecycle repairs and enforce regressions ([1bbf849](https://github.com/CWBudde/go-signal/commit/1bbf84940b955840477fcdb8ef725c3709334cea))
+* pin websocket shutdown race fix and enable race integration ([bed98c0](https://github.com/CWBudde/go-signal/commit/bed98c090e076549faa4dc28862dc401d86a65a4))
+* preserve disabled read receipts across restart ([335d68c](https://github.com/CWBudde/go-signal/commit/335d68c1989b73c9886450865d1a831a9b623f13))
+* preserve registration retry evidence and reject ambiguous replies ([58331bc](https://github.com/CWBudde/go-signal/commit/58331bc16fa2a49b543a451397b7479edd5671af))
+* **registration:** preserve cooldowns and distinguish rejected deliveries ([ed02c8e](https://github.com/CWBudde/go-signal/commit/ed02c8eeb5d76f4e1cde4dbe3586ce0b163698b8))
+* **registration:** reject PINs changed by stream-safe normalization ([98bb985](https://github.com/CWBudde/go-signal/commit/98bb985f6c9bb2689f0556c57f3fac22089e14e7))
+* **registration:** revalidate published primary material before setup and retirement ([763ab52](https://github.com/CWBudde/go-signal/commit/763ab523ea20637d0d7eef7c5f5ef581b071e8ec))
+* **registration:** validate delivery failures and reject invalid null fields ([82cb803](https://github.com/CWBudde/go-signal/commit/82cb8033834fbe4df4c2e49bc79b00933ad27e9f))
+* stop receive supervision after key-check logout ([2d662bb](https://github.com/CWBudde/go-signal/commit/2d662bb0b306d552f12561308a7d7878aaa11593))
+* **store:** distinguish reimports even when both inode numbers are reused ([7e3e7c1](https://github.com/CWBudde/go-signal/commit/7e3e7c1ac3d87e5566c9fe1da8f756e3b62139bd))
+* **store:** retain registration until setup is durably complete ([cf79f32](https://github.com/CWBudde/go-signal/commit/cf79f32bc9bfbaee1c9d8a6fe6c2deeaf2864a69))
+
+
+### Documentation
+
+* design staged signal-cli account import ([6fd0a73](https://github.com/CWBudde/go-signal/commit/6fd0a731f9eed0d7a0ffe0f35bf3c2b4d35f18b8))
+* draft account import converter implementation plan ([0c91708](https://github.com/CWBudde/go-signal/commit/0c9170894a422bd83caa108681fb0aa05e216c3f))
+* draft account import privacy guard plan ([f315dc8](https://github.com/CWBudde/go-signal/commit/f315dc82fb0bd218a8049751e51af2ced54eec30))
+* draft account import publication plan ([1f49931](https://github.com/CWBudde/go-signal/commit/1f499318c0d7ca2288ac22f9547fda08ca76d9ab))
+* **import:** document and record offline converter acceptance ([982f883](https://github.com/CWBudde/go-signal/commit/982f883e20775afcda073e21f6706afd77913535))
+* map signal-cli account import compatibility ([37b7d60](https://github.com/CWBudde/go-signal/commit/37b7d60d8e610f8fde937ca84cb27bba68adcd92))
+* plan Java account import compatibility ([4b89c4c](https://github.com/CWBudde/go-signal/commit/4b89c4c309579e9d05ea72323156fdd8ab2e400b))
+* plan Phase 17 primary registration and record design approval ([545c675](https://github.com/CWBudde/go-signal/commit/545c67567a97752ba0a3dd9ca5f24045735e2352))
+* prepare upstream libsignal session clock report ([4f08d8f](https://github.com/CWBudde/go-signal/commit/4f08d8fab079e5098a5b955d0a3a2b2fb676555d))
+* record completed account import allocator plan ([b47782f](https://github.com/CWBudde/go-signal/commit/b47782f8adc9593b2624ad5bfee644f617e94f54))
+* record completed account import compatibility plan ([3f64265](https://github.com/CWBudde/go-signal/commit/3f642655c451a2e594e1eac8d860a392078a5a22))
+* record completed account import privacy plan ([8e77c6a](https://github.com/CWBudde/go-signal/commit/8e77c6a025c63c545cec9ad313958a98b14e28e7))
+* record completed account import publication plan ([99a813a](https://github.com/CWBudde/go-signal/commit/99a813a7b7fa561876efbb1dda2854ec36194206))
+* record completed account import storage-key plan ([b0334ae](https://github.com/CWBudde/go-signal/commit/b0334aedb1a56f7f69a1c23a9318c2447b5a11f4))
+* record completed import source validation ([9d2e4e5](https://github.com/CWBudde/go-signal/commit/9d2e4e564b462c5d4c9b04cbe3137080de9085c6))
+* record import plan approval and boundary completion ([f1e4135](https://github.com/CWBudde/go-signal/commit/f1e4135f995d846cb6d6b48b6522aa080f03eb2f))
+* record live Ctrl-C ack check on both backends (Phase 11.1) ([966ff3b](https://github.com/CWBudde/go-signal/commit/966ff3b45b26a57e4a7ed3ab181502e1da14bef8))
+* record live link lifecycle and devices list results (Phase 11.1) ([78faffd](https://github.com/CWBudde/go-signal/commit/78faffdde3528ba9d014bf6586147289be9870c3))
+* record primary registration progress and reconcile verification notes ([a664687](https://github.com/CWBudde/go-signal/commit/a6646879a5d36e5292f61c20c49ff0e54137eddc))
+* record upstream session clock report publication ([a474a3d](https://github.com/CWBudde/go-signal/commit/a474a3df9e3da70287771d031c95d47dda52facc))
+* remove executed implementation plans ([27e7554](https://github.com/CWBudde/go-signal/commit/27e7554abe7671e0f21a7c4e71e65d2b091b80e5))
+* specify resumable primary registration and existing PIN recovery ([aa7224e](https://github.com/CWBudde/go-signal/commit/aa7224e371efc8440c0485454b6aacd6330902a2))
+* use a placeholder phone number in the README examples ([8568b2a](https://github.com/CWBudde/go-signal/commit/8568b2ab91754cc1fcfd5d8f31e2d8c3c1ff74d1))
+* use a placeholder phone number in the README examples ([1735c5a](https://github.com/CWBudde/go-signal/commit/1735c5ae194193bea4387e49672d18bc9a14bfab))
+
 ## [0.3.0](https://github.com/CWBudde/go-signal/compare/v0.2.1...v0.3.0) (2026-10-04)
 
 
