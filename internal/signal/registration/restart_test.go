@@ -107,10 +107,12 @@ func TestRegistrationRestart(t *testing.T) {
 				peer.session.RequestedInformation = []string{string(store.OpCaptcha)}
 			}
 
+			checkOther := peer.otherAccount()
 			peer.child(first, "interrupt", testCase.before, stopped)
 			before := peer.pending()
 			peer.child(second, "resume", testCase.after, 0)
 			peer.checkResume(before, peer.pending())
+			checkOther()
 		})
 	}
 }
@@ -660,4 +662,46 @@ func (peer *restartPeer) checkMaterial(p *store.Pending) {
 	}
 
 	peer.material = p.Material
+}
+
+func (peer *restartPeer) otherAccount() func() {
+	t := peer.t
+	dir, err := store.OpenDir(peer.root, slog.Default())
+	creationOK(t, err)
+
+	entry := store.AccountEntry{
+		Number: "+12025550129", ACI: "33333333-3333-4333-8333-333333333333",
+		PNI: "44444444-4444-4444-8444-444444444444", DeviceID: 1,
+	}
+	material, err := reg.NewMaterial()
+	creationOK(t, err)
+	encoded, err := material.Encode()
+	creationOK(t, err)
+
+	p := &store.Pending{Number: entry.Number, ACI: entry.ACI, PNI: entry.PNI, DeviceID: 1, Material: encoded}
+	im, err := dir.BeginImport()
+	creationOK(t, err)
+	creationOK(t, im.Build(t.Context(), entry.ACI, reg.BuildPrimary(p), zerolog.Nop()))
+	creationOK(t, im.Publish(entry))
+	creationOK(t, im.Close())
+
+	path := filepath.Join(dir.AccountDir(entry.ACI), "account.db")
+	before, err := os.ReadFile(path)
+	creationOK(t, err)
+
+	return func() {
+		accounts, err := dir.Accounts()
+		creationOK(t, err)
+
+		if !slices.Contains(accounts, entry) {
+			t.Fatal("unrelated registry entry missing or changed")
+		}
+
+		after, err := os.ReadFile(path)
+		creationOK(t, err)
+
+		if len(before) == 0 || !bytes.Equal(before, after) {
+			t.Fatal("unrelated account data changed")
+		}
+	}
 }
