@@ -143,17 +143,22 @@ func (scope *KeyScope) provision(pair **libsignalgo.IdentityKeyPair, signed **li
 }
 
 func (primary primaryDevice) check(ctx context.Context, dataStore *store.Store) error {
+	_, err := primary.checkedDevice(ctx, dataStore)
+	return err
+}
+
+func (primary primaryDevice) checkedDevice(ctx context.Context, dataStore *store.Store) (*mstore.Device, error) {
 	p, m := primary.pending, primary.material
+	started := p.Operation == store.OpSetup || p.Phase == store.PhaseReady
 
 	device, err := dataStore.DeviceByACI(ctx, uuid.MustParse(p.ACI))
-	if err != nil || device == nil || !primary.credentialsMatch(device) ||
-		!m.storageMatches(ctx, device) ||
-		!m.ACI.matches(ctx, device.ACIIdentityKeyPair, device.ACIPreKeyStore) ||
-		!m.PNI.matches(ctx, device.PNIIdentityKeyPair, device.PNIPreKeyStore) {
-		return ErrMaterial
+	if err != nil || device == nil || !primary.credentialsMatch(device) || !m.storageMatches(ctx, device) ||
+		!m.ACI.matches(ctx, device.ACIIdentityKeyPair, device.ACIPreKeyStore, started) ||
+		!m.PNI.matches(ctx, device.PNIIdentityKeyPair, device.PNIPreKeyStore, started) {
+		return nil, ErrMaterial
 	}
 
-	return nil
+	return device, nil
 }
 
 func (m *Material) storageMatches(ctx context.Context, device *mstore.Device) bool {
@@ -178,12 +183,18 @@ func (m *Material) storageMatches(ctx context.Context, device *mstore.Device) bo
 	return err == nil && actual == expected
 }
 
-func (scope *KeyScope) matches(ctx context.Context, pair *libsignalgo.IdentityKeyPair, keys mstore.PreKeyStore) bool {
+func (scope *KeyScope) matches(ctx context.Context, pair *libsignalgo.IdentityKeyPair, keys mstore.PreKeyStore,
+	started bool,
+) bool {
 	state, err := keys.PreKeyAllocatorState(ctx)
-	if err != nil || !scope.allocatorMatches(state) {
+	if err != nil || !scope.allocatorMatches(state) || !scope.positionsMatch(ctx, keys, state, started) {
 		return false
 	}
 
+	return pair != nil && sameRecord(pair, scope.Identity) && scope.prekeysMatch(ctx, keys)
+}
+
+func (scope *KeyScope) prekeysMatch(ctx context.Context, keys mstore.PreKeyStore) bool {
 	signed, err := keys.LoadSignedPreKey(ctx, scope.SignedID)
 	if err != nil || signed == nil {
 		return false
@@ -194,8 +205,9 @@ func (scope *KeyScope) matches(ctx context.Context, pair *libsignalgo.IdentityKe
 		return false
 	}
 
-	return pair != nil && sameRecord(pair, scope.Identity) && sameRecord(signed, scope.Signed) &&
-		sameRecord(kyber, scope.Kyber)
+	lastResort, err := keys.IsKyberPreKeyLastResort(ctx, scope.KyberID)
+
+	return err == nil && lastResort && sameRecord(kyber, scope.Kyber) && sameRecord(signed, scope.Signed)
 }
 
 func sameRecord(record interface{ Serialize() ([]byte, error) }, want []byte) bool {
@@ -223,7 +235,21 @@ func (primary primaryDevice) credentialsMatch(device *mstore.Device) bool {
 }
 
 func (scope *KeyScope) allocatorMatches(state mstore.PreKeyAllocatorState) bool {
-	return state.NextEC == uint64(scope.NextEC) && state.NextSigned == uint64(scope.NextSigned) &&
-		state.NextKyber == uint64(scope.NextKyber) && state.ActiveSigned != nil && *state.ActiveSigned == scope.SignedID &&
-		state.ActiveLastResort != nil && *state.ActiveLastResort == scope.KyberID
+	return state.NextSigned == uint64(scope.NextSigned) && state.ActiveSigned != nil &&
+		*state.ActiveSigned == scope.SignedID && state.ActiveLastResort != nil && *state.ActiveLastResort == scope.KyberID
+}
+
+// Setup reserves ordinary batches before storing individual keys. Interrupted
+// writes can leave gaps, but the counters must cover every stored batch.
+func (scope *KeyScope) positionsMatch(ctx context.Context, keys mstore.PreKeyStore,
+	state mstore.PreKeyAllocatorState, started bool,
+) bool {
+	if !started {
+		return state.NextEC == uint64(scope.NextEC) && state.NextKyber == uint64(scope.NextKyber)
+	}
+
+	ordinaryEC, ordinaryPQ, err := keys.PreKeyCounts(ctx)
+
+	return err == nil && state.NextEC >= uint64(scope.NextEC)+uint64(ordinaryEC) && state.NextEC <= mstore.PreKeyIDLimit &&
+		state.NextKyber >= uint64(scope.NextKyber)+uint64(ordinaryPQ) && state.NextKyber <= mstore.PreKeyIDLimit
 }

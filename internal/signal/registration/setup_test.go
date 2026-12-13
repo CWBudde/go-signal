@@ -15,6 +15,7 @@ import (
 	reg "github.com/cwbudde/go-signal/internal/signal/registration"
 	"github.com/cwbudde/go-signal/internal/store"
 	"github.com/cwbudde/mautrix-signal/pkg/signalmeow/protobuf/signalpb"
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -268,6 +269,47 @@ func TestRegistrationSetupDispatch(t *testing.T) {
 			result, err := creation.service().Verify(t.Context(), req)
 			if !errors.Is(err, testCase.want) || result.Action != testCase.action || len(creation.requests) != 1 {
 				t.Fatal(result, err)
+			}
+		})
+	}
+}
+
+func TestRegistrationSetupRevalidatesPrimary(t *testing.T) {
+	t.Parallel()
+
+	for _, phase := range []store.RegistrationPhase{store.PhasePublished, store.PhaseReady} {
+		t.Run(string(phase), func(t *testing.T) {
+			t.Parallel()
+			creation := newCreationPeer(t)
+			creation.run(nil)
+			p := creation.load()
+			creationOK(t, creation.service().RunPublish(t.Context(), creation.journal, p))
+
+			p.Operation = store.OpSetup
+			creationOK(t, creation.journal.Save(p))
+
+			if phase == store.PhaseReady {
+				p.Phase, p.Operation = phase, store.OpNone
+				creationOK(t, creation.journal.Save(p))
+			}
+
+			opened, err := creation.journal.OpenPublication(t.Context(), p)
+			creationOK(t, err)
+			device, err := opened.Store.DeviceByACI(t.Context(), uuid.MustParse(createACI))
+			creationOK(t, err)
+			peer := &setupPeer{t: t, password: device.Password, failure: reg.ErrDenied}
+			creationOK(t, device.PNIPreKeyStore.RemoveSignedPreKey(t.Context(), 1))
+			creationOK(t, errors.Join(opened.Store.Close(), opened.Lock.Unlock(), creation.journal.Close()))
+
+			req := signal.RegistrationRequest{DataDir: creation.dir.Path(), Number: createNumber}
+			result, err := reg.NewTestService(peer, time.Now).Verify(t.Context(), req)
+
+			creation.reopen()
+
+			saved := creation.load()
+			if !errors.Is(err, reg.ErrMaterial) || result.Action != signal.ActionPublished || peer.inventories != 0 ||
+				saved == nil || saved.Phase != phase || saved.Operation != p.Operation {
+				t.Fatal("missing signed prekey allowed setup or retirement", err)
 			}
 		})
 	}

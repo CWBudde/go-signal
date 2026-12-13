@@ -11,7 +11,6 @@ import (
 	"github.com/cwbudde/mautrix-signal/pkg/libsignalgo"
 	"github.com/cwbudde/mautrix-signal/pkg/signalmeow"
 	mstore "github.com/cwbudde/mautrix-signal/pkg/signalmeow/store"
-	"github.com/google/uuid"
 )
 
 func (s *Service) setup(ctx context.Context, j *store.Registration, p *store.Pending) (
@@ -62,16 +61,7 @@ func setupDevice(ctx context.Context, data *store.Store, p *store.Pending) (*mst
 		return nil, err
 	}
 
-	device, err := data.DeviceByACI(ctx, uuid.MustParse(p.ACI))
-
-	primary := primaryDevice{p, m}
-	if err != nil || device == nil || !primary.credentialsMatch(device) ||
-		device.ACIIdentityKeyPair == nil || device.PNIIdentityKeyPair == nil ||
-		!sameRecord(device.ACIIdentityKeyPair, m.ACI.Identity) || !sameRecord(device.PNIIdentityKeyPair, m.PNI.Identity) {
-		return nil, ErrMaterial
-	}
-
-	return device, nil
+	return primaryDevice{p, m}.checkedDevice(ctx, data)
 }
 
 type keyScope struct {
