@@ -82,6 +82,10 @@ func (run *sessionRun) loadSession(ctx context.Context) error {
 	case p == nil || p.Phase == store.PhaseStarting:
 		return run.start(ctx)
 	case p.Phase == store.PhaseSession || p.Phase == store.PhaseVerified:
+		if run.wait(p.RetryRefresh, run.retryCommand(Resume)) {
+			return ErrRateLimited
+		}
+
 		return run.exchange(ctx, Request{Operation: Resume}, store.OpNone)
 	default:
 		return store.ErrRegistrationState
@@ -365,6 +369,15 @@ func retryDelay(req Request, response Response) *int {
 }
 
 func (run *sessionRun) checkpoint(req Request, response Response, failure error) error {
+	if req.Operation == Resume && errors.Is(failure, ErrRateLimited) && response.RetryAfter != nil {
+		err := run.journal.DelayRefresh(*deadline(run.now(), response.RetryAfter))
+		if err != nil {
+			return fmt.Errorf("save refresh delay: %w", err)
+		}
+
+		return nil
+	}
+
 	// A definite rejection resolves this delivery intent. Preserve earlier
 	// deliveries and active codes, but do not infer a delivery from this attempt.
 	rejected := req.Operation == Deliver && failure != nil && !errors.Is(failure, ErrUncertain)
@@ -434,6 +447,7 @@ func (run *sessionRun) refresh(state *Session) error {
 
 	now := run.now()
 	p.SessionID = state.ID
+	p.RetryRefresh = nil
 
 	p.Phase = store.PhaseSession
 	if state.Verified {

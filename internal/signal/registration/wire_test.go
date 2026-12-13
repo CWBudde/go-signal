@@ -7,3 +7,5 @@ import "crypto/tls"
 func NewTestTransport(origin string, config *tls.Config) Transport {
 	return chatTransport{origin: origin, tlsConfig: config}
 }
+
+func DecodeReply(req Request, frame []byte) (Response, error) { return req.decode(frame) }

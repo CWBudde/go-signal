@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -24,6 +26,8 @@ const (
 )
 
 type creationPeer struct {
+	elapsed     int64
+	original    reg.Request
 	t           *testing.T
 	dir         *store.Dir
 	journal     *store.Registration
@@ -81,7 +85,8 @@ func (peer *creationPeer) Do(_ context.Context, req reg.Request) (reg.Response, 
 
 	if peer.material == nil {
 		peer.material = p.Material
-	} else if !bytes.Equal(peer.material, p.Material) || !reflect.DeepEqual(peer.requests[0], req) {
+		peer.original = req
+	} else if !bytes.Equal(peer.material, p.Material) || !reflect.DeepEqual(peer.original, req) {
 		peer.t.Fatal("creation changed after lock")
 	}
 
@@ -126,7 +131,7 @@ func (peer *creationPeer) checkIntent(req reg.Request, p *store.Pending) {
 }
 
 func (peer *creationPeer) service() *reg.Service {
-	return reg.NewTestService(peer, func() time.Time { return time.Unix(100, 0) })
+	return reg.NewTestService(peer, func() time.Time { return time.Unix(100+peer.elapsed, 0) })
 }
 
 func (peer *creationPeer) run(want error) *reg.LockChallenge {
@@ -316,5 +321,86 @@ func TestRegistrationCreateRefreshDelay(t *testing.T) {
 	p := peer.load()
 	if len(peer.requests) != 2 || p.RetryAt == nil || p.RetryAt.Unix() != 112 {
 		t.Fatal("ignored retry delay")
+	}
+}
+
+func TestRegistrationCreateUpgradeFailure(t *testing.T) {
+	t.Parallel()
+	peer := newCreationPeer(t)
+
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+
+	svc := reg.NewTestService(serverTransport(t, server), time.Now)
+	_, err := svc.RunCreate(t.Context(), peer.journal, peer.load())
+	checkError(t, err, reg.ErrTransport)
+	peer.reopen()
+
+	p := peer.load()
+	if p.Operation != store.OpNone || p.Phase != store.PhaseVerified || len(p.Material) == 0 {
+		t.Fatal("unsent creation frozen")
+	}
+
+	peer.run(nil)
+
+	if !bytes.Equal(peer.load().Material, p.Material) {
+		t.Fatal("keys changed")
+	}
+
+	peer.checkAccepted()
+
+	// Even a confirmed handshake failure cannot authorize a retry if the
+	// journal was closed before that result could be recorded.
+	interrupted := newCreationPeer(t)
+	interrupted.closeOnPost, interrupted.failure = true, err
+	interrupted.response = reg.Response{}
+	interrupted.run(reg.ErrUncertain)
+	interrupted.reopen()
+	interrupted.run(reg.ErrUncertain)
+
+	if len(interrupted.requests) != 1 || interrupted.load().Operation != store.OpCreate {
+		t.Fatal("retried without durable confirmation")
+	}
+}
+
+func TestRegistrationCreateRecoveredRetry(t *testing.T) {
+	t.Parallel()
+
+	for _, failure := range []error{nil, reg.ErrLocked, reg.ErrUncertain} {
+		test := newRestorePeer(t, svrSuccess)
+		test.restore(nil)
+		test.material = nil
+		test.run(reg.ErrLocked)
+		test.reopen()
+		test.elapsed = 59
+		test.run(reg.ErrLocked)
+
+		if len(test.requests) != 2 {
+			t.Fatal("early proof")
+		}
+
+		test.elapsed = 60
+
+		test.failure = failure
+		switch {
+		case failure == nil:
+			test.response = reg.Response{Acceptance: &reg.Acceptance{ACI: createACI, PNI: createPNI, DeviceID: 1}}
+		case errors.Is(failure, reg.ErrUncertain):
+			test.response = reg.Response{}
+		}
+
+		test.run(failure)
+		test.reopen()
+
+		if failure == nil {
+			test.checkAccepted()
+		} else {
+			test.run(failure)
+		}
+
+		if len(test.requests) != 4 || test.requests[2].Operation != reg.Resume ||
+			test.restores.Load() != 1 || test.reads != 1 {
+			t.Fatal("unexpected proof retry or restore")
+		}
 	}
 }

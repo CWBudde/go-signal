@@ -24,7 +24,7 @@ func (s *Service) create(ctx context.Context, j *store.Registration, p *store.Pe
 		return nil, ErrRateLimited
 	}
 
-	payload, err := prepareCreation(j, p)
+	payload, err := s.prepareCreation(j, p)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ func (s *Service) create(ctx context.Context, j *store.Registration, p *store.Pe
 		Operation: Create, Number: p.Number, SessionID: p.SessionID, Payload: payload,
 	})
 
-	return s.resolveCreation(j, p, reply, err)
+	return s.resolveCreation(j, p, reply, err, payload.AccountAttributes.RegistrationLock != "")
 }
 
 func loadCreation(j *store.Registration, p *store.Pending) error {
@@ -84,7 +84,7 @@ func loadCreation(j *store.Registration, p *store.Pending) error {
 	return nil
 }
 
-func prepareCreation(j *store.Registration, p *store.Pending) (RegistrationPayload, error) {
+func (s *Service) prepareCreation(j *store.Registration, p *store.Pending) (RegistrationPayload, error) {
 	if !validID(p.SessionID) {
 		return RegistrationPayload{}, store.ErrRegistrationState
 	}
@@ -106,21 +106,26 @@ func prepareCreation(j *store.Registration, p *store.Pending) (RegistrationPaylo
 		}
 	}
 
-	return creationPayload(p)
+	return s.creationPayload(p)
 }
 
-func creationPayload(p *store.Pending) (RegistrationPayload, error) {
+func (s *Service) creationPayload(p *store.Pending) (RegistrationPayload, error) {
 	m, err := DecodeMaterial(p.Material)
-	if err == nil && p.Phase == store.PhaseLocked && len(m.RecoveredMaster) > 0 {
-		return RegistrationPayload{}, ErrLocked
+	if err != nil {
+		return RegistrationPayload{}, ErrMaterial
 	}
 
-	if err != nil || (len(m.RecoveredMaster) > 0) != (p.Phase == store.PhaseRecovered) {
+	recovered := len(m.RecoveredMaster) > 0
+	if recovered && p.Phase == store.PhaseLocked {
+		if p.LockUntil == nil || s.now().Before(*p.LockUntil) {
+			return RegistrationPayload{}, ErrLocked
+		}
+	} else if recovered != (p.Phase == store.PhaseRecovered) {
 		return RegistrationPayload{}, ErrMaterial
 	}
 
 	payload, err := m.Payload(p.SessionID)
-	if err == nil && p.Phase == store.PhaseRecovered {
+	if err == nil && recovered {
 		proof := mac256(m.RecoveredMaster, []byte("Registration Lock"))
 		payload.AccountAttributes.RegistrationLock = hex.EncodeToString(proof)
 	}
@@ -155,13 +160,24 @@ func (s *Service) checkLockedSession(ctx context.Context, j *store.Registration,
 }
 
 func (s *Service) resolveCreation(j *store.Registration, p *store.Pending,
-	reply Response, failure error,
+	reply Response, failure error, proof bool,
 ) (*LockChallenge, error) {
 	next := *p
 	next.Operation = store.OpNone
 	next.RetryAt = nil
 
 	if errors.Is(failure, ErrUncertain) {
+		return nil, failure
+	}
+
+	if errors.Is(failure, errUnsent) {
+		err := j.CancelUnsentCreate(p.AttemptID)
+		if err != nil {
+			return nil, errors.Join(ErrUncertain, err)
+		}
+
+		p.Operation = store.OpNone
+
 		return nil, failure
 	}
 
@@ -178,7 +194,6 @@ func (s *Service) resolveCreation(j *store.Registration, p *store.Pending,
 		return nil, errors.Join(ErrUncertain, err)
 	}
 
-	proof := p.Phase == store.PhaseRecovered
 	*p = next
 
 	if proof && reply.Lock != nil {

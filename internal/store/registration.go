@@ -73,6 +73,7 @@ type Pending struct {
 	NextVerificationAttempt *time.Time            `json:"nextVerificationAttempt,omitempty"`
 	RetrySMS                *time.Time            `json:"retrySms,omitempty"`
 	RetryCall               *time.Time            `json:"retryCall,omitempty"`
+	RetryRefresh            *time.Time            `json:"retryRefresh,omitempty"`
 	RetryVerification       *time.Time            `json:"retryVerification,omitempty"`
 	RetryAt                 *time.Time            `json:"retryAt,omitempty"`
 	LockUntil               *time.Time            `json:"lockUntil,omitempty"`
@@ -339,15 +340,41 @@ func (j *Registration) Save(p *Pending) error {
 		return ErrRegistrationState
 	}
 
-	data, err := json.Marshal(p)
-	if err != nil || len(data) > maxPendingSize {
+	return j.checkpoint(p)
+}
+
+// DelayRefresh preserves the exact outstanding session mutation while
+// checkpointing a rate limit on the read-only session lookup.
+func (j *Registration) DelayRefresh(until time.Time) error {
+	p, err := j.Load()
+	if err != nil {
+		return err
+	}
+
+	if p == nil || (p.Phase != PhaseSession && p.Phase != PhaseVerified) || p.Operation == OpCreate {
 		return ErrRegistrationState
 	}
 
-	err = j.write(data)
-	j.failed = err != nil
+	p.RetryRefresh = &until
 
-	return err
+	return j.checkpoint(p)
+}
+
+// CancelUnsentCreate requires confirmation that the transport never began
+// writing the request. A restart or missing reply cannot provide that proof.
+func (j *Registration) CancelUnsentCreate(attemptID string) error {
+	p, err := j.Load()
+	if err != nil {
+		return err
+	}
+
+	if p == nil || p.AttemptID != attemptID || p.Operation != OpCreate {
+		return ErrRegistrationState
+	}
+
+	p.Operation = OpNone
+
+	return j.checkpoint(p)
 }
 
 // Retire removes an abandoned pre-creation session or a durable ready
@@ -382,6 +409,18 @@ func (j *Registration) Close() error {
 	}
 
 	return nil
+}
+
+func (j *Registration) checkpoint(p *Pending) error {
+	data, err := json.Marshal(p)
+	if err != nil || len(data) > maxPendingSize {
+		return ErrRegistrationState
+	}
+
+	err = j.write(data)
+	j.failed = err != nil
+
+	return err
 }
 
 func (j *Registration) check() error {

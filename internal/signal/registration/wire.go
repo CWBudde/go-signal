@@ -4,6 +4,7 @@
 package registration
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/cwbudde/mautrix-signal/pkg/signalmeow/protobuf/signalpb"
 	"github.com/cwbudde/mautrix-signal/pkg/signalmeow/web"
@@ -327,9 +329,72 @@ func (r Request) registrationReply(jsonBody []byte, result Response) (Response, 
 	return result, nil
 }
 
+// Match encoding/json's case-insensitive struct field lookup, including
+// Unicode simple folds. Token decodes escaped names before comparison.
+func foldKey(r rune) rune {
+	for next := unicode.SimpleFold(r); next > r; next = unicode.SimpleFold(r) {
+		r = next
+	}
+
+	return r
+}
+
+func uniqueKeys(dec *json.Decoder) bool {
+	token, err := dec.Token()
+	if err != nil {
+		return false
+	}
+
+	if _, ok := token.(json.Delim); !ok {
+		return true
+	}
+
+	var seen map[string]bool
+	if token == json.Delim('{') {
+		seen = make(map[string]bool)
+	}
+
+	for dec.More() {
+		if seen != nil {
+			key, err := dec.Token()
+
+			name, ok := key.(string)
+			if err != nil || !ok {
+				return false
+			}
+
+			folded := strings.Map(foldKey, name)
+			if seen[folded] {
+				return false
+			}
+
+			seen[folded] = true
+		}
+
+		if !uniqueKeys(dec) {
+			return false
+		}
+	}
+
+	_, err = dec.Token()
+
+	return err == nil
+}
+
 // encoding/json silently treats null as an omitted scalar. Rust applies
 // defaults only for missing fields, and permits null for Option fields.
 func decodeObject(body []byte, dest any, nonNullable ...string) bool {
+	if !json.Valid(body) {
+		return false
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+
+	if !uniqueKeys(dec) {
+		return false
+	}
+
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(body, &fields) != nil || fields == nil {
 		return false
@@ -463,7 +528,7 @@ func (result *Response) lockChallenge(body []byte) error {
 		TimeRemaining *int64       `json:"timeRemaining"`
 		Credentials   *Credentials `json:"svr2Credentials"`
 	}
-	if json.Unmarshal(body, &lock) != nil || lock.TimeRemaining == nil ||
+	if !decodeObject(body, &lock) || lock.TimeRemaining == nil ||
 		*lock.TimeRemaining < 0 || *lock.TimeRemaining > math.MaxInt64/int64(time.Millisecond) {
 		return ErrMalformed
 	}
@@ -554,7 +619,7 @@ func parseInventory(body []byte, result Response) (Response, error) {
 		EC *int `json:"count"`
 		PQ *int `json:"pqCount"`
 	}
-	if json.Unmarshal(body, &counts) != nil ||
+	if !decodeObject(body, &counts) ||
 		counts.EC == nil || counts.PQ == nil || *counts.EC < 0 || *counts.PQ < 0 ||
 		*counts.EC > math.MaxInt32 || *counts.PQ > math.MaxInt32 {
 		return Response{}, ErrMalformed

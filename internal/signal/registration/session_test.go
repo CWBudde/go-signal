@@ -22,6 +22,8 @@ const (
 )
 
 type sessionPeer struct {
+	elapsed   int64
+	dir       *store.Dir
 	t         *testing.T
 	journal   *store.Registration
 	req       signal.RegistrationRequest
@@ -57,7 +59,7 @@ func newSessionPeer(t *testing.T) *sessionPeer {
 	})
 
 	return &sessionPeer{
-		t: t, journal: j, req: signal.RegistrationRequest{Number: number},
+		t: t, dir: dir, journal: j, req: signal.RegistrationRequest{Number: number},
 		state: reg.Session{ID: testSessionID, AllowedToRequestCode: true, NextSMS: new(0)},
 	}
 }
@@ -159,7 +161,7 @@ func (peer *sessionPeer) run(verify bool, action string, ops ...reg.Operation) s
 	t.Helper()
 
 	peer.want = ops
-	svc := reg.NewTestService(peer, func() time.Time { return time.Unix(100, 0) })
+	svc := reg.NewTestService(peer, func() time.Time { return time.Unix(100+peer.elapsed, 0) })
 
 	p, out, err := svc.RunSession(t.Context(), peer.journal, peer.req, verify)
 	if len(peer.want) != 0 || out.Action != action {
@@ -365,9 +367,24 @@ func TestRegistrationSessionResumeRetry(t *testing.T) {
 	peer.retry = new(2)
 	peer.run(false, "retry_later", reg.Resume)
 
-	if peer.load().Operation != store.OpSMS {
+	creationOK(t, peer.journal.Close())
+	journal, err := peer.dir.LockRegistration(peer.req.Number)
+	creationOK(t, err)
+
+	defer journal.Close()
+
+	peer.journal = journal
+	peer.elapsed = 1
+
+	result := peer.run(true, "retry_later")
+	if result.RetryAfter == nil || *result.RetryAfter != 1 || result.Next != "verify "+peer.req.Number ||
+		peer.load().Operation != store.OpSMS {
 		t.Fatal("erased interrupted delivery")
 	}
+
+	peer.elapsed = 2
+	peer.failure = nil
+	peer.run(false, "uncertain", reg.Resume)
 }
 
 func (peer *sessionPeer) checkFailure(err error) {

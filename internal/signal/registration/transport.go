@@ -21,6 +21,7 @@ type Transport interface {
 }
 
 var (
+	errUnsent    = errors.New("registration request not sent")
 	ErrTransport = errors.New("registration connection failed")
 	ErrUncertain = errors.New("registration outcome uncertain")
 )
@@ -70,7 +71,12 @@ func (chat chatTransport) Do(ctx context.Context, req Request) (Response, error)
 		HTTPHeader: headers,
 	})
 	if err != nil {
-		return Response{}, dialFailure(ctx, req, resp, err)
+		failure := dialFailure(ctx, req, resp, err)
+		if req.Operation == Create {
+			failure = errors.Join(errUnsent, failure)
+		}
+
+		return Response{}, failure
 	}
 	defer func() { _ = conn.CloseNow() }()
 

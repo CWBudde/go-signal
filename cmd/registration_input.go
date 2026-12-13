@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"unicode/utf8"
 
 	"github.com/cwbudde/go-signal/internal/signal"
 	"github.com/spf13/cobra"
@@ -45,7 +46,7 @@ func readRegistrationInput(
 		return readRegistrationTerminal(ctx, command, kind, int(descriptor))
 	}
 
-	return readRegistrationLine(ctx, int(descriptor))
+	return readRegistrationLine(ctx, int(descriptor), 0)
 }
 
 //nolint:nonamedreturns // A failed terminal restore must discard the returned secret.
@@ -84,12 +85,12 @@ func readRegistrationTerminal(
 		return nil, errRegistrationInput
 	}
 
-	return readRegistrationLine(ctx, descriptor)
+	return readRegistrationLine(ctx, descriptor, original.Cc[unix.VERASE])
 }
 
 // Poll the borrowed descriptor and read one byte at a time. A buffered reader
 // could consume the PIN following a code on the same pipe.
-func readRegistrationLine(ctx context.Context, descriptor int) ([]byte, error) {
+func readRegistrationLine(ctx context.Context, descriptor int, erase byte) ([]byte, error) {
 	const limit = 64 << 10
 
 	var line []byte
@@ -108,12 +109,25 @@ func readRegistrationLine(ctx context.Context, descriptor int) ([]byte, error) {
 			return bytes.TrimSuffix(line, []byte{'\r'}), nil
 		}
 
-		if len(line) > limit || len(line) == limit && value != '\r' {
-			return nil, errRegistrationInput
+		line, err = editRegistrationLine(line, value, erase, limit)
+		if err != nil {
+			return nil, err
 		}
-
-		line = append(line, value)
 	}
+}
+
+func editRegistrationLine(line []byte, value, erase byte, limit int) ([]byte, error) {
+	// Linux uses zero to disable VERASE. Pipes always pass zero.
+	if erase != 0 && value == erase {
+		_, size := utf8.DecodeLastRune(line)
+		return line[:len(line)-size], nil
+	}
+
+	if len(line) > limit || len(line) == limit && value != '\r' {
+		return nil, errRegistrationInput
+	}
+
+	return append(line, value), nil
 }
 
 func registrationByte(ctx context.Context, descriptor int) (byte, error) {

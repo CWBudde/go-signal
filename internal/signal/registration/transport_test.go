@@ -380,6 +380,7 @@ func TestRegistrationWireRejection(t *testing.T) {
 		{createRequest(), 423, `{"timeRemaining":1500}`, registration.ErrLocked},
 		{createRequest(), 423, "null", registration.ErrMalformed},
 		{createRequest(), 200, `{}`, registration.ErrUncertain},
+		{createRequest(), 200, `{"deviceId":2,"deviceId":1,` + acceptedBody[1:], registration.ErrUncertain},
 		{createRequest(), 200, acceptedBody[:len(acceptedBody)-1] + `,"deviceId":null}`, registration.ErrMalformed},
 		{createRequest(), 200, acceptedBody[:len(acceptedBody)-1] + `,"deviceId":2}`, registration.ErrUncertain},
 		{createRequest(), 200, acceptedBody[:len(acceptedBody)-1] + `,"number":"+12025550112"}`, registration.ErrUncertain},
@@ -417,6 +418,28 @@ func TestRegistrationWireRejection(t *testing.T) {
 			if (result.Lock.SVR2Credentials != nil) != (test.body == lock) {
 				t.Fatal("credentials")
 			}
+		}
+	}
+}
+
+func TestRegistrationWireDuplicateKeys(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		req    registration.Request
+		status uint32
+		body   string
+	}{
+		{createRequest(), 200, `{"deviceId":2,"deviceId":1,` + acceptedBody[1:]},
+		{createRequest(), 200, `{"deviceId":null,"device\u0049d":1,` + acceptedBody[1:]},
+		{createRequest(), 423, `{"timeRemaining":1,"svr2Credentials":{"username":"x","Username":"y","password":"z"}}`},
+		{registration.Request{Operation: registration.Inventory}, 200, `{"count":-1,"COUNT":2,"pqCount":3}`},
+		{registration.Request{Operation: registration.Start}, 200, `{"id":"a","verified":false,"verified":true}`},
+		{registration.Request{Operation: registration.Start}, 200, `{"id":"a","extra":[{"k":0,"K":1}]}`},
+	} {
+		_, err := registration.DecodeReply(test.req, replyFrame(t, 1, test.status, test.body))
+		if !errors.Is(err, registration.ErrMalformed) {
+			t.Errorf("accepted duplicate in %s", test.body)
 		}
 	}
 }

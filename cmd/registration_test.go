@@ -168,7 +168,7 @@ func TestRegistrationCommandInput(t *testing.T) {
 
 	go func() {
 		_, _ = writer.WriteString("123-")
-		_, _ = writer.WriteString("456\r\n 0123 \n")
+		_, _ = writer.WriteString("456\r\n 01\b\x7f23 \n")
 	}()
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -180,7 +180,7 @@ func TestRegistrationCommandInput(t *testing.T) {
 	}
 
 	pin, err := probe.req.Read(ctx, signal.SecretPIN)
-	if err != nil || string(pin) != " 0123 " {
+	if err != nil || string(pin) != " 01\b\x7f23 " {
 		t.Fatal("pin", err)
 	}
 
@@ -237,7 +237,7 @@ func TestRegistrationCommandSize(t *testing.T) {
 	}
 }
 
-func registrationPTY(t *testing.T) *os.File {
+func registrationPTY(t *testing.T) (*os.File, *os.File) {
 	t.Helper()
 
 	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
@@ -264,22 +264,22 @@ func registrationPTY(t *testing.T) *os.File {
 
 	t.Cleanup(func() { _ = slave.Close() })
 
-	return slave
+	return master, slave
 }
 
 type promptWriter struct {
 	bytes.Buffer
 
-	fd     int
-	cancel context.CancelFunc
-	hidden bool
+	fd       int
+	onPrompt func()
+	hidden   bool
 }
 
 func (prompt *promptWriter) Write(data []byte) (int, error) {
 	if prompt.Len() == 0 {
 		settings, err := unix.IoctlGetTermios(prompt.fd, unix.TCGETS)
 		prompt.hidden = err == nil && settings.Lflag&unix.ECHO == 0
-		prompt.cancel()
+		prompt.onPrompt()
 	}
 
 	_, _ = prompt.Buffer.Write(data)
@@ -289,13 +289,13 @@ func (prompt *promptWriter) Write(data []byte) (int, error) {
 
 func TestRegistrationCommandTerminal(t *testing.T) {
 	t.Parallel()
-	slave := registrationPTY(t)
+	_, slave := registrationPTY(t)
 	probe := &registrationProbe{result: signal.RegistrationResult{Action: signal.ActionReady}}
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 
-	prompt := &promptWriter{fd: int(slave.Fd()), cancel: cancel}
+	prompt := &promptWriter{fd: int(slave.Fd()), onPrompt: cancel}
 	root := cmd.NewRootCmd(noLiveClient(t), cmd.WithRegistrar(probe))
 	root.SetIn(slave)
 	root.SetErr(prompt)
@@ -320,5 +320,50 @@ func TestRegistrationCommandTerminal(t *testing.T) {
 	after, err := unix.IoctlGetTermios(prompt.fd, unix.TCGETS)
 	if err != nil || *before != *after {
 		t.Fatal("terminal not restored", err)
+	}
+}
+
+func TestRegistrationCommandErase(t *testing.T) {
+	t.Parallel()
+
+	for _, erase := range []byte{'\b', 0x7f, '#'} {
+		master, slave := registrationPTY(t)
+		descriptor := int(slave.Fd())
+
+		settings, err := unix.IoctlGetTermios(descriptor, unix.TCGETS)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		settings.Cc[unix.VERASE] = erase
+		if unix.IoctlSetTermios(descriptor, unix.TCSETS, settings) != nil {
+			t.Fatal("configure erase")
+		}
+
+		probe := &registrationProbe{result: signal.RegistrationResult{Action: signal.ActionReady}}
+		prompt := &promptWriter{fd: descriptor, onPrompt: func() {
+			_, _ = master.WriteString(string(erase) + "1x" + string(erase) + "é" + string(erase) + "2\n")
+		}}
+		root := cmd.NewRootCmd(noLiveClient(t), cmd.WithRegistrar(probe))
+		root.SetIn(slave)
+		root.SetErr(prompt)
+		root.SetOut(&bytes.Buffer{})
+		root.SetArgs([]string{avatarConfigFlag, daemonConfigFile(t, ""), verifyVerb, regNumber})
+
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+
+		err = root.ExecuteContext(ctx)
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+
+		pin, err := probe.req.Read(ctx, signal.SecretPIN)
+
+		cancel()
+
+		if err != nil || !prompt.hidden || string(pin) != "12" {
+			t.Errorf("terminal erase %d failed", erase)
+		}
 	}
 }

@@ -98,7 +98,7 @@ func BuildPrimary(p *store.Pending) func(context.Context, *store.Store) error {
 
 // Stop between generation and the creation intent.
 func PrepareKeys(j *store.Registration, p *store.Pending) error {
-	_, err := prepareCreation(j, p)
+	_, err := (&Service{now: time.Now}).prepareCreation(j, p)
 	return err
 }
 
