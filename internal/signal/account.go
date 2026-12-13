@@ -8,6 +8,8 @@ import (
 	"github.com/cwbudde/go-signal/internal/store"
 )
 
+var ErrPrimaryUnlink = errors.New("cannot unlink a primary device")
+
 // ErrCGORequired is returned by operations that need libsignal when built with CGO_ENABLED=0.
 var ErrCGORequired = errors.New("this build has no libsignal support (built without cgo)")
 

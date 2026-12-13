@@ -779,6 +779,10 @@ func (c *client) Unlink(_ context.Context, opts signal.UnlinkOptions) (signal.Ac
 		return signal.Account{}, err
 	}
 
+	if acc.DeviceID == 1 {
+		return signal.Account{}, signal.ErrPrimaryUnlink
+	}
+
 	// The server already removed a device marked as unlinked.
 	opts.LocalOnly = opts.LocalOnly || acc.Unlinked()
 

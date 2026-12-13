@@ -21,7 +21,7 @@ Legend: `[x]` done · `[ ]` open
 | Protocol and crypto come from `signalmeow` (mautrix-signal), isolated behind the `internal/signal` facade so upstream churn stays in one package.                             |
 | License: **AGPL-3.0** (required by signalmeow).                                                                                                                               |
 | **No drop-in compatibility** with signal-cli: noun-verb kebab-case subcommands and our own documented JSON (`docs/json.md`, `output.SchemaVersion`).                          |
-| **Linked device only.** Primary registration is deferred (Phase 17).                                                                                                          |
+| Linked devices are supported across platforms. Linux also supports [primary registration](docs/registration.md) (Phase 17). Live registration remains unverified.             |
 | Default backend is **pure Go** (`libsignal_go` tag: `cwbudde/libsignal-go` + the `pkg/libsignalgo` shim in `cwbudde/mautrix-signal`). The cgo backend stays as reference.     |
 | signalmeow comes from the fork `github.com/cwbudde/mautrix-signal` under its own module path (no `replace`), tags `vX.YYMM.Z-purego.N`; libsignal-go fork tags `vX.Y.Z-cw.N`. |
 | The libsignal-go compat harness is pinned to **the libsignal tag libsignalgo expects** (currently v0.102.2), not upstream's latest.                                           |
@@ -191,7 +191,9 @@ the phone-side checks follow the [core messaging live check](docs/dev.md#core-me
 - [ ] `claude mcp add` (stdio) and `--transport http` snippets in `docs/mcp.md` work against a
       linked account; `--confirm` works with Claude Code's elicitation UI.
 - [ ] `mcp doctor` and the `doctor` tool diagnose a real broken setup (locked, unlinked, offline).
-- [ ] darwin binaries link and run (macOS was never run from a release).
+- [ ] Run the Darwin release binaries on macOS and link a disposable account.
+      Pure-Go cross-builds for amd64 and arm64 passed on Linux at `18e9727`
+      (2026-12-12). Runtime and device linking remain unverified.
 - [ ] Create the `cwbudde/homebrew-tap` repo and the AUR package, set `HOMEBREW_TAP_TOKEN` /
       `AUR_SSH_KEY`, verify the release jobs push, and list both in the README again.
 
@@ -393,7 +395,7 @@ appears on the phone.
       and both backend race regressions pass in an isolated checkout of this change;
       concurrent ACK-flush work is preserved separately. Fixture boundaries are documented
       in [docs/websocket-lifecycle.md](docs/websocket-lifecycle.md).
-- [ ] Keep the ack of a read event when receive is interrupted: live, `receive --follow`
+- [x] Keep the ack of a read event when receive is interrupted. In live testing, `receive --follow`
       lost the ack of a message read ~400 ms before SIGINT because `Close`'s keepalive flush
       overtook signalmeow's handler (delivery receipt, buffer clear) and shutdown then canceled
       its response.
@@ -407,7 +409,6 @@ appears on the phone.
         ([details](docs/websocket-lifecycle.md#acknowledgement-flush-ordering)).
   - [x] Rerun `TestIntegrationReceiveInterrupt` on disposable accounts with both backends:
         passes on 2026-10-07 with `.26` (exit within 0.5 s, no redelivery).
-        Pending an arranged account/peer session; offline checks do not prove live acceptance.
 - [x] Group sends enforce ACI identity trust even for members who already hold our sender key:
       fork `v0.2609.0-purego.26` (`ac8f355`) checks recipient eligibility and the exact key
       returned to envelope encryption. Untrusted peers use the pairwise path; a late
@@ -482,7 +483,8 @@ appears on the phone.
         `just test-diff` and untagged no-cgo tests pass, along with ten identity/storage race
         runs per backend. Live phone interoperability remains unrun
         ([policy, tests and fork CI limitations](docs/maintenance.md#contact-storage-identity-reconciliation)).
-- [ ] Port `attest_svr2_bad_config` if SVR2 is ever needed.
+- [x] Port `attest_svr2_bad_config` for Phase 17. `TestRegistrationSVR2Attestation`
+      rejects mismatched Raft parameters on both backends.
 
 **Done when:** the review decision is recorded and the upstream issues are filed or fixed.
 
@@ -566,12 +568,28 @@ appears on the phone.
 
 ### Phase 17 — Primary registration (on demand)
 
-signalmeow doesn't cover it; build on `libsignalgo` + `web` if there is demand.
+Primary registration was requested on 2026-12-12. The
+[written design](docs/superpowers/specs/2026-12-12-primary-registration-design.md)
+was approved on 2026-12-12 for Linux, both backends and existing registration locks.
+The [implementation plan](docs/superpowers/plans/2026-12-12-primary-registration.md)
+was approved. Tasks 1–9 cover the Linux implementation. Offline tests use local peers.
+Live registration and message delivery remain unverified.
 
-- [ ] Design the registration flow, persistent state and required server operations.
-- [ ] Implement `register` / `verify`.
-- [ ] Implement PIN / registration-lock handling.
-- [ ] Test interrupted/failed registration, document setup, verify with a dedicated number.
+- [x] Design the registration flow, persistent state and required server operations.
+- [x] Implement `register` / `verify` for Linux with native and pure-Go backends.
+      SMS and voice delivery, CAPTCHA and verification use a private, resumable
+      journal. An ambiguous account creation stops without replay. Local setup
+      checks the publication generation and both prekey inventories.
+- [x] Implement PIN recovery for an existing registration lock. Offline tests cover
+      attestation, failed and interrupted attempts and recovered key handling.
+      Live PIN recovery remains unverified.
+- [x] Test failed and interrupted registration within each backend, including
+      lost replies, publication conflicts and incomplete authenticated setup.
+- [x] Run the cross-process restart matrix in both backend orders and document
+      setup, recovery and JSON output (task 10).
+- [ ] With an authorized dedicated number, register once, reopen the account,
+      confirm a test message with the recipient and check access from the other
+      backend (task 11).
 
 **Done when:** a fresh number registers as a primary device and sends a message.
 
@@ -599,8 +617,8 @@ Out of scope: voice/video calls (RingRTC), DBus, signal-cli JSON-RPC compatibili
 
 - Unit tests: command wiring (`cmd.NewRootCmd()` + `SetArgs`) and renderers against the
   `signaltest` fake, so most tests run without cgo; golden files for plain and JSON output.
-- At least 80% combined statement coverage (`just test-coverage`, `just coverage-report`; 86.1% on
-  2026-09-29). The fake is excluded.
+- At least 80% combined statement coverage (`just test-coverage`, `just coverage-report`).
+  The native race suite reached 88.4% at `18e9727` on 2026-12-12, excluding the fake.
 - Pure-Go backend: Rust-generated vectors and live Rust↔Go interop in the libsignal-go fork,
   differential cgo-vs-pure-Go tests in go-signal (`just test-diff`), backend switching over the same
   database (`scripts/test-backend-switch.sh`).

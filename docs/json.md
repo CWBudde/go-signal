@@ -19,6 +19,41 @@ fields they don't know.
 - Accounts and users are identified by their ACI (a UUID); phone numbers are E.164
   (`+4915112345678`).
 
+## `register` and `verify`
+
+[Primary registration](registration.md) reports progress under `registration`.
+Check the process exit status too. A required action or incomplete setup can
+produce a document and a nonzero exit. Only `code_requested` and `ready`
+indicate success. Early argument or local errors can occur before any action.
+
+```json
+{
+  "version": 1,
+  "registration": { "action": "code_requested", "next": "verify +12025550111" }
+}
+```
+
+| `action`                | Meaning                                                                |
+| ----------------------- | ---------------------------------------------------------------------- |
+| `code_requested`        | Delivery was requested. Run verification.                              |
+| `captcha_required`      | Supply the CAPTCHA token to registration.                              |
+| `code_required`         | Verification needs a code.                                             |
+| `verified`              | Session verified, account setup incomplete.                            |
+| `lock_required`         | Existing registration lock. Check PIN and wait guidance.               |
+| `uncertain`             | Outcome unknown. Follow recovery guidance and avoid automatic retries. |
+| `published`             | Primary installed locally, authenticated setup incomplete.             |
+| `ready`                 | Primary installed and setup complete.                                  |
+| `retry_later`           | Observe the server delay.                                              |
+| `registration_required` | An explicit registration request is needed.                            |
+| `unsupported`           | Unsupported build, challenge, delivery mode or transfer.               |
+
+Optional fields include `next` (suggested command without the executable
+or global data directory options), `retryAfter` (seconds), `attemptsLeft`
+(remaining PIN attempts) and `account` (only `number`, `aci`, `pni` and
+`deviceId`, which is 1 for a primary). Missing counts and delays are unknown.
+Explicit zero is significant. Treat `next` as operator guidance and never
+execute it automatically.
+
 ## `account import`
 
 A successful [offline import](account-import-guide.md) reports local publication.

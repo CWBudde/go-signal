@@ -92,6 +92,10 @@ func (c *meowClient) Unlink(ctx context.Context, opts UnlinkOptions) (Account, e
 		return Account{}, err
 	}
 
+	if acc.DeviceID == 1 {
+		return Account{}, ErrPrimaryUnlink
+	}
+
 	removed, err := c.lockUnlinking(ctx, acc, opts)
 	if err != nil {
 		return Account{}, err
@@ -171,6 +175,10 @@ func (c *meowClient) removeLocal(aci string) error {
 // removeDevice deletes our device from the account on the server. A device the server already
 // logged out counts as removed.
 func (c *meowClient) removeDevice(ctx context.Context, device *mstore.Device) error {
+	if device.DeviceID == 1 {
+		return ErrPrimaryUnlink
+	}
+
 	_, err := serverRequest(ctx, &device.DeviceData, http.MethodDelete,
 		"/v1/devices/"+strconv.Itoa(device.DeviceID))
 	if errors.Is(err, ErrDeviceUnlinked) {

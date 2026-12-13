@@ -39,9 +39,18 @@ type Generation struct {
 	token string
 }
 
-// matches reports whether other has the files of g, or g is zero.
+// MatchesPublication requires a known import generation on both sides.
+func (g Generation) MatchesPublication(token string) bool {
+	return token != "" && g.token == token
+}
+
+// matches accepts a zero expectation, a publication token alone, or a full file generation.
 func (g Generation) matches(other Generation) bool {
-	return g.dir == nil || (g.token == other.token && os.SameFile(g.dir, other.dir) && os.SameFile(g.db, other.db))
+	if g.dir == nil {
+		return g.token == "" || other.MatchesPublication(g.token)
+	}
+
+	return g.token == other.token && os.SameFile(g.dir, other.dir) && os.SameFile(g.db, other.db)
 }
 
 // Opened is an account opened by OpenRegistered.
@@ -299,4 +308,55 @@ func checkCurrent(ctx context.Context, sqlDB *dbutil.Database) error {
 	}
 
 	return nil
+}
+
+// ErrUnpublished means recovery found no registry entry for an accepted registration.
+var ErrUnpublished = errors.New("no published account")
+
+// OpenPublication recovers interrupted imports, then takes the account lock only
+// for the expected primary generation. Only ErrUnpublished allows a fresh build.
+func (j *Registration) OpenPublication(ctx context.Context, p *Pending) (*Opened, error) {
+	err := j.check()
+	if err != nil {
+		return nil, err
+	}
+
+	if !p.valid(j.number) || p.DeviceID != 1 {
+		return nil, ErrRegistrationState
+	}
+
+	expect := Generation{token: p.PublicationToken}
+
+	return j.dir.OpenRegistered(ctx, p.choosePrimary, OpenConnected, expect, zerolog.Nop())
+}
+
+func (p *Pending) choosePrimary(accounts []AccountEntry) (AccountEntry, error) {
+	var found AccountEntry
+
+	for _, entry := range accounts {
+		if entry.ACI != p.ACI && entry.Number != p.Number && entry.PNI != p.PNI {
+			continue
+		}
+
+		if found.ACI != "" || !p.matchesPrimary(entry) {
+			return AccountEntry{}, ErrImportCollision
+		}
+
+		found = entry
+	}
+
+	if found.ACI != "" {
+		return found, nil
+	}
+
+	if p.Phase == PhaseAccepted {
+		return AccountEntry{}, ErrUnpublished
+	}
+
+	return AccountEntry{}, ErrAccountMissing
+}
+
+func (p *Pending) matchesPrimary(entry AccountEntry) bool {
+	return p.PublicationToken != "" && entry.ACI == p.ACI && entry.Number == p.Number &&
+		entry.PNI == p.PNI && entry.DeviceID == 1 && entry.UnlinkedAt.IsZero()
 }
