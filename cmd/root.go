@@ -20,6 +20,7 @@ import (
 	"github.com/cwbudde/go-signal/internal/output"
 	"github.com/cwbudde/go-signal/internal/signal"
 	"github.com/cwbudde/go-signal/internal/signal/accountimport"
+	"github.com/cwbudde/go-signal/internal/signal/registration"
 	"github.com/cwbudde/go-signal/internal/store"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -124,6 +125,7 @@ func ExitCode(err error) int {
 type Option func(*rootOptions)
 
 type rootOptions struct {
+	registrar app.Registrar
 	importer  app.AccountImporter
 	newClient signal.Factory
 	loc       *time.Location
@@ -156,7 +158,7 @@ func WithClock(now func() time.Time) Option {
 func NewRootCmd(opts ...Option) *cobra.Command {
 	cfg := viper.New()
 
-	rootOpts := rootOptions{newClient: signal.Open, importer: accountimport.Importer{}}
+	rootOpts := rootOptions{newClient: signal.Open, importer: accountimport.Importer{}, registrar: registration.New()}
 	for _, opt := range opts {
 		opt(&rootOpts)
 	}
@@ -177,8 +179,10 @@ messages, manage contacts and groups, serve your account to AI assistants over M
 and offer a local HTTP API for scripts and bots.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
-			return setup(cfg, cfgFile)
+		PersistentPreRunE: func(command *cobra.Command, _ []string) error {
+			// Bind here so registration can detect even a null account in the config.
+			cobra.CheckErr(cfg.BindPFlag("account", command.Flags().Lookup("account")))
+			return setup(cfg, cfgFile, false)
 		},
 	}
 
@@ -200,16 +204,18 @@ and offer a local HTTP API for scripts and bots.`,
 		newReactCmd(clients, printers, rootOpts.appOpts),
 		newReceiptsCmd(clients, printers, rootOpts.appOpts),
 		newReceiveCmd(clients, printers),
+		newRegisterCmd(cfg, rootOpts.registrar, printers),
 		newSendCmd(clients, printers, rootOpts.appOpts),
 		newStoriesCmd(clients, printers, rootOpts.appOpts),
 		newStickerPacksCmd(clients, printers, rootOpts.appOpts),
+		newVerifyCmd(cfg, rootOpts.registrar, printers),
 		newVersionCmd(),
 	)
 
 	return root
 }
 
-// addGlobalFlags adds the persistent flags to root and binds all but --config to cfg.
+// addGlobalFlags adds the persistent flags to root and binds shared settings to cfg.
 func addGlobalFlags(root *cobra.Command, cfg *viper.Viper, cfgFile *string) {
 	flags := root.PersistentFlags()
 	flags.StringVar(cfgFile, "config", "", "config file (default is $XDG_CONFIG_HOME/go-signal/config.yaml)")
@@ -219,7 +225,7 @@ func addGlobalFlags(root *cobra.Command, cfg *viper.Viper, cfgFile *string) {
 	flags.BoolP("verbose", "v", false, "enable debug logging")
 	flags.String("log-format", "text", "log format: text or json")
 
-	for _, name := range []string{"data-dir", "account", "output", "verbose", "log-format"} {
+	for _, name := range []string{"data-dir", "output", "verbose", "log-format"} {
 		cobra.CheckErr(cfg.BindPFlag(name, flags.Lookup(name)))
 	}
 }
@@ -298,7 +304,7 @@ func loadConfig(cfg *viper.Viper, cfgFile string) error {
 
 // setup loads the config, checks --output and sets up logging, and warns when the CPU has no AES
 // instructions (Go's AES is then variable-time, docs/constant-time-review.md CT-02).
-func setup(cfg *viper.Viper, cfgFile string) error {
+func setup(cfg *viper.Viper, cfgFile string, private bool) error {
 	err := loadConfig(cfg, cfgFile)
 	if err != nil {
 		return err
@@ -309,7 +315,7 @@ func setup(cfg *viper.Viper, cfgFile string) error {
 		return fmt.Errorf("output: %w", err)
 	}
 
-	err = setupLogging(cfg)
+	err = setupLogging(cfg, private)
 	if err != nil {
 		return err
 	}
@@ -324,7 +330,7 @@ func setup(cfg *viper.Viper, cfgFile string) error {
 
 // setupLogging configures the default slog logger. Logs go to stderr so that
 // stdout stays reserved for command output (plain, JSON or JSON-RPC).
-func setupLogging(cfg *viper.Viper) error {
+func setupLogging(cfg *viper.Viper, private bool) error {
 	level := slog.LevelInfo
 	if cfg.GetBool("verbose") {
 		level = slog.LevelDebug
@@ -345,7 +351,7 @@ func setupLogging(cfg *viper.Viper) error {
 
 	slog.SetDefault(slog.New(handler))
 
-	if used := cfg.ConfigFileUsed(); used != "" {
+	if used := cfg.ConfigFileUsed(); used != "" && !private {
 		slog.Debug("using config file", "path", used)
 	}
 
