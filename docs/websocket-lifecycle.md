@@ -185,9 +185,11 @@ and a refused one defers nothing. These fixtures do not prove live delivery timi
 Release verification: `just check`, `just check-purego`, `just test-fork` and
 `just test-diff` pass with `.25`, as does the untagged no-cgo suite. The facade ACK
 regression passes ten race runs on each backend; an isolated `.24` rerun reproduced
-the keepalive-before-ACK order. The post-repair live `TestIntegrationReceiveInterrupt`
-rerun skipped because `GOSIGNAL_IT_DATA_DIR` was unset. Live acceptance remains open
-until disposable account and peer directories are available, for both backends.
+the keepalive-before-ACK order. The first post-repair live run skipped because
+`GOSIGNAL_IT_DATA_DIR` was unset. On 2026-10-07, `TestIntegrationReceiveInterrupt`
+passed on `.26` with both backends (recorded in `966ff3b`). After SIGINT, cgo exited
+in 458 ms and pure Go in 489 ms. Both exited with code 0, and a subsequent receive
+found no redelivery of the test message.
 
 ## Findings on the old pin
 
