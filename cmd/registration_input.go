@@ -34,6 +34,13 @@ func readRegistrationInput(
 		descriptor = int32(file.Fd())
 	}
 
+	// A write-only pipe can wait forever for POLLIN. Check the borrowed
+	// descriptor before polling or changing terminal settings.
+	flags, err := unix.FcntlInt(uintptr(descriptor), unix.F_GETFL, 0)
+	if err != nil || flags&unix.O_ACCMODE == unix.O_WRONLY || flags&unix.O_PATH != 0 {
+		return nil, errRegistrationInput
+	}
+
 	if term.IsTerminal(int(descriptor)) {
 		return readRegistrationTerminal(ctx, command, kind, int(descriptor))
 	}

@@ -196,8 +196,8 @@ func TestRegistrationCommandInput(t *testing.T) {
 		_, _ = probe.run(t, "", append([]string{verifyVerb, regNumber}, args...)...)
 
 		_, err = probe.req.Read(ctx, signal.SecretPIN)
-		if err == nil {
-			t.Fatal("absent terminal or unreadable descriptor accepted")
+		if err == nil || ctx.Err() != nil {
+			t.Fatal("absent terminal or unreadable descriptor must fail immediately", err)
 		}
 	}
 }
