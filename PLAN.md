@@ -1,17 +1,17 @@
 # go-signal — Open work
 
-Start with [Phase 11.1](#111-link-account-and-core-messaging). Use a
+Start with [section 1](#1-link-account-and-core-messaging). Use a
 [disposable account](docs/dev.md#test-account-setup), a consenting peer and dedicated test
 groups. Run phone checks on both cgo and pure Go. Record results for each backend, restore
 test state and remove temporary devices. Keep an item open until all its checks pass.
 
-## 11.1 Link, account and core messaging
+## 1. Link, account and core messaging
 
 Follow the [integration tests](docs/dev.md#integration-tests) and
 [phone checklist](docs/dev.md#core-messaging-live-check). Cover automatable cases in
 `just test-integration`.
 
-### First session
+### 1.1 First session
 
 - [ ] **Remote unlink** — Remove a temporary device on the phone. Verify that `receive`
       exits with code 3 and a cleanup hint. Run `TestIntegrationRemoteUnlink` and
@@ -22,7 +22,7 @@ Follow the [integration tests](docs/dev.md#integration-tests) and
       messages while offline. Verify automatic reconnection, delivery exactly once and
       no redelivery on the next `receive`.
 
-### Messages and contacts
+### 1.2 Messages and contacts
 
 - [ ] Check attachments, quotes and mentions on the phone. Compare received images byte
       for byte and target replies and reactions with timestamps from plain `receive`.
@@ -32,7 +32,7 @@ Follow the [integration tests](docs/dev.md#integration-tests) and
 - [ ] Run `groups list`, `show` and `leave` on phone-created groups. Leave a disposable group last.
 - [ ] Trigger an identity change. Verify reporting and refusal to send until trusted.
 
-## Phase 12 — Messaging and linking
+## 2. Messaging and linking
 
 Check each case on the phone and confirm unit tests, golden files and documentation cover it.
 
@@ -43,13 +43,13 @@ Check each case on the phone and confirm unit tests, golden files and documentat
 - [ ] [Viewed receipts](docs/dev.md#viewed-receipt-live-check).
 - [ ] [Read-receipt settings](docs/dev.md#read-receipt-setting-live-check).
 
-## Phase 15 — Identity verification
+## 3. Identity verification
 
 - [ ] Verify [trust changes in both directions](docs/maintenance.md#outgoing-identity-verification)
       between the CLI and the linked phone. Check [storage reconciliation](docs/maintenance.md#contact-storage-identity-reconciliation)
       and confirm that ACI verification leaves PNI trust unchanged.
 
-## 11.2 Groups and profile
+## 4. Groups and profile
 
 Observe each change on the peer’s phone. Use separate groups for destructive cases.
 
@@ -75,20 +75,20 @@ Observe each change on the peer’s phone. Use separate groups for destructive c
 - [ ] [Profile updates](docs/dev.md#own-profile-live-check) — Edit, omit and clear text.
       Check no-ops, preserve avatar, payment, privacy and badges, refresh the phone and restore.
 
-## Phase 13 — PNI invitations
+## 5. PNI invitations
 
 - [ ] [Recognize pending membership](docs/dev.md#pni-self-membership-live-check) and accept from the CLI.
 - [ ] [Decline an invitation](docs/dev.md#pni-invitation-decline-live-check).
 - [ ] [Revoke an invitation](docs/dev.md#pni-invitation-revocation-live-check).
 
-## 11.3 Stickers, polls and pins
+## 6. Stickers, polls and pins
 
 - [ ] [Stickers](docs/dev.md#sticker-live-check) — Check images, emoji, animation, device
       sync and received downloads.
 - [ ] [Polls](docs/dev.md#poll-live-check) — Check rendering, voting, withdrawal, closure and device sync.
 - [ ] [Pins](docs/dev.md#pin-live-check) — Check rendering, expiry, permissions, target deletion and device sync.
 
-## Phase 14 — Stories, stickers and polls
+## 7. Stories, stickers and polls
 
 - [ ] [Receive a phone story](docs/dev.md#story-reception-live-check) in `receive`.
 - [ ] [Send a private story](docs/dev.md#private-story-sending-live-check) and verify it on the phone.
@@ -100,7 +100,7 @@ Observe each change on the peer’s phone. Use separate groups for destructive c
 - [ ] Verify poll behavior through MCP and the daemon.
 - [ ] Confirm facade, command and output tests, documentation and live evidence for each case.
 
-## 11.4 MCP and distribution
+## 8. MCP and distribution
 
 Verify that a new user can install from each channel and follow the [MCP guide](docs/mcp.md).
 
@@ -111,12 +111,12 @@ Verify that a new user can install from each channel and follow the [MCP guide](
 - [ ] Create `cwbudde/homebrew-tap` and the AUR package. Configure `HOMEBREW_TAP_TOKEN` and
       `AUR_SSH_KEY`, verify both [release jobs](docs/dev.md#releases) publish, then restore README listings.
 
-## Phase 16 — Import a signal-cli account
+## 9. Import a signal-cli account
 
 - [ ] Follow the [import guide](docs/account-import-guide.md) with a dedicated account.
       Confirm live send and receive without re-linking.
 
-## Phase 17 — Primary registration (on demand)
+## 10. Primary registration (on demand)
 
 - [ ] With explicit live approval, a fresh dedicated number and a consenting recipient,
       follow [task 11](docs/superpowers/plans/2026-12-12-primary-registration.md).

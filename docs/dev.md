@@ -418,7 +418,7 @@ integration tags. It sends an original text and one edit per chat, checks self s
 and waits for the peer's delivery receipts for the direct/group originals and edits. Receipts
 verify transport; inspect the peer's phone separately to confirm the corrected text renders.
 
-The following tests cover PLAN.md §11.1 and are each opt-in on top of `GOSIGNAL_IT_DATA_DIR`
+The following tests cover PLAN.md §1 and are each opt-in on top of `GOSIGNAL_IT_DATA_DIR`
 (and `GOSIGNAL_IT_PEER` where they message the peer). The commands show the pure-Go backend
 first and the cgo backend second; run both. `-run` accepts several tests as `'^(TestA|TestB)$'`.
 
@@ -533,7 +533,7 @@ running tests, and remove leftover linked devices on the spare phone after faile
 
 ### Core messaging live check
 
-This procedure for PLAN.md §11.1 remains **unrun**. It covers what needs eyes on a phone. Use
+This procedure for PLAN.md §1 remains **unrun**. It covers what needs eyes on a phone. Use
 the [test account setup](#test-account-setup) and run it once with `just build` (pure Go) and
 once with `just build-cgo`, recording `bin/go-signal version` for each run. The commands below
 abbreviate the fixture as a shell function:
@@ -637,7 +637,7 @@ gs() { bin/go-signal --data-dir "$GOSIGNAL_IT_DATA_DIR" -a "$GOSIGNAL_IT_ACCOUNT
 Restore and clean up: unblock the peer and the canary on the spare phone, take back test
 reactions, leave or delete the disposable groups (keep the `GOSIGNAL_IT_GROUP` fixture), remove
 stale linked devices on the spare phone, delete `/tmp/it-dl` and `/tmp/it-link`, and re-trust the
-peer if a step left it untrusted. Record results below; keep PLAN.md §11.1 open until every row
+peer if a step left it untrusted. Record results below; keep PLAN.md §1 open until every row
 passes on both backends.
 
 | Item                                      | Backend | Date | Result |
@@ -752,7 +752,7 @@ disposable accounts on both the cgo and `libsignal_go` binaries.
    Confirm their raw text, mention metadata and known names survive. Check an unknown contact
    falls back to an identifier in plain output.
 
-Record the backend, commands, timestamps and peer-phone observations. Leave the Phase 12 phone
+Record the backend, commands, timestamps and peer-phone observations. Leave the section 2 phone
 acceptance item open until both backends pass; this procedure alone is not evidence of a run.
 
 ### Text-style live check
