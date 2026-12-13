@@ -61,6 +61,10 @@ docker run --rm -v go-signal:/data ghcr.io/cwbudde/go-signal receive
 
 ## Quick start
 
+Linux users can also [register a primary device](docs/registration.md) with a
+number they control. This can displace the primary on your phone. Live
+registration and delivery from a new primary remain unverified.
+
 If you already use a linked signal-cli device on Linux, read the
 [offline import guide](docs/account-import-guide.md) before switching. It explains
 which snapshots qualify, how to keep a single active writer and how to inspect a

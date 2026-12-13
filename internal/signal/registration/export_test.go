@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"fmt"
 	"time"
 
 	"github.com/cwbudde/go-signal/internal/signal"
@@ -93,4 +94,50 @@ func BuildPrimary(p *store.Pending) func(context.Context, *store.Store) error {
 	}
 
 	return primaryDevice{p, m}.build
+}
+
+// Stop between generation and the creation intent.
+func PrepareKeys(j *store.Registration, p *store.Pending) error {
+	_, err := prepareCreation(j, p)
+	return err
+}
+
+// Install without recording PhasePublished, simulating a lost publication result.
+func InstallPrimary(ctx context.Context, j *store.Registration, p *store.Pending) error {
+	m, err := DecodeMaterial(p.Material)
+	if err != nil {
+		return err
+	}
+
+	return (primaryDevice{p, m}).install(ctx, j)
+}
+
+// Complete authenticated initialization but leave the ready record for the next process.
+func (s *Service) BeforeRetirement(ctx context.Context, j *store.Registration, p *store.Pending) error {
+	opened, err := j.OpenPublication(ctx, p)
+	if err != nil {
+		return fmt.Errorf("open: %w", err)
+	}
+
+	defer func() { _ = opened.Lock.Unlock() }()
+	defer func() { _ = opened.Store.Close() }()
+
+	device, err := setupDevice(ctx, opened.Store, p)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.initialize(ctx, j, p, device)
+	if err != nil {
+		return err
+	}
+
+	p.Phase, p.Operation = store.PhaseReady, store.OpNone
+
+	err = j.Save(p)
+	if err != nil {
+		return fmt.Errorf("ready: %w", err)
+	}
+
+	return nil
 }

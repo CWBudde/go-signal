@@ -283,6 +283,21 @@ and MCP tests; it excludes the `signaltest` fake. Read the merged total in
 Aim for at least 80% overall, with behavior and failure-path tests for new features. The
 production integration suite is opt-in and is not needed for this measurement.
 
+## Offline primary registration recovery
+
+On Linux with the native library built, run
+`bash scripts/test-registration-restart.sh`. The script compiles both
+registration test binaries. Each scenario interrupts a child process and
+resumes with the other backend in the same private temporary directory.
+Both backend orders must pass. The parent records requests over pipes and
+checks the durable intent, credentials and action. PIN cases use a local
+TLS peer and synthetic handshake. The store tests cover the inner publication
+steps including registry intent and rename. The script also checks refusal
+on an untagged no-cgo build. No live account or external service is needed.
+
+See [primary registration](registration.md) for user guidance. Offline tests
+do not establish live service compatibility or message delivery.
+
 ## Integration tests
 
 `internal/signal/integration_test.go` (`-tags integration`) runs the real client against Signal's

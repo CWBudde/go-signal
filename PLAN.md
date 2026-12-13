@@ -21,7 +21,7 @@ Legend: `[x]` done · `[ ]` open
 | Protocol and crypto come from `signalmeow` (mautrix-signal), isolated behind the `internal/signal` facade so upstream churn stays in one package.                             |
 | License: **AGPL-3.0** (required by signalmeow).                                                                                                                               |
 | **No drop-in compatibility** with signal-cli: noun-verb kebab-case subcommands and our own documented JSON (`docs/json.md`, `output.SchemaVersion`).                          |
-| **Linked device only.** Primary registration is deferred (Phase 17).                                                                                                          |
+| Linked devices are supported across platforms. Linux also supports [primary registration](docs/registration.md) (Phase 17). Live registration remains unverified.             |
 | Default backend is **pure Go** (`libsignal_go` tag: `cwbudde/libsignal-go` + the `pkg/libsignalgo` shim in `cwbudde/mautrix-signal`). The cgo backend stays as reference.     |
 | signalmeow comes from the fork `github.com/cwbudde/mautrix-signal` under its own module path (no `replace`), tags `vX.YYMM.Z-purego.N`; libsignal-go fork tags `vX.Y.Z-cw.N`. |
 | The libsignal-go compat harness is pinned to **the libsignal tag libsignalgo expects** (currently v0.102.2), not upstream's latest.                                           |
@@ -585,7 +585,7 @@ Live registration and message delivery remain unverified.
       Live PIN recovery remains unverified.
 - [x] Test failed and interrupted registration within each backend, including
       lost replies, publication conflicts and incomplete authenticated setup.
-- [ ] Run the cross-process restart matrix in both backend orders and document
+- [x] Run the cross-process restart matrix in both backend orders and document
       setup, recovery and JSON output (task 10).
 - [ ] With an authorized dedicated number, register once, reopen the account,
       confirm a test message with the recipient and check access from the other
