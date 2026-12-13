@@ -1,6 +1,6 @@
 //go:build integration && (cgo || libsignal_go)
 
-// CLI-level integration tests against Signal's production servers (PLAN.md §11.1). They build
+// CLI-level integration tests against Signal's production servers (PLAN.md §1). They build
 // the go-signal binary with the backend of the test itself and run it as a real process, so that
 // signal handling and exit codes are tested as users see them. Like the suite in
 // internal/signal/integration_test.go they are opt-in, never run in CI and use a dedicated test
